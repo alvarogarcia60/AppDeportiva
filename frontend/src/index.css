@@ -1,0 +1,4 @@
+/* Overwritten to avoid conflicts with app.css and variables.css */
+body {
+  margin: 0;
+}
