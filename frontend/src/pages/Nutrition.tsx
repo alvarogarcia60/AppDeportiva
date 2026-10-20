@@ -525,7 +525,7 @@ export const Nutrition: React.FC = () => {
                       <Sparkles size={20} /> Generador de Dieta Semanal Inteligente
                     </h2>
                     <p style={{ fontSize: "0.85rem", color: "var(--text-secondary)", marginTop: "0.25rem" }}>
-                      Diseña un menú de Lunes a Viernes con raciones redondas (sin decimales), respetando tus alérgenos, descartando alimentos vetados y cuadrando tus macros a ±100 kcal.
+                      Diseña un menú de Lunes a Viernes con raciones redondas (sin decimales), respetando tus alérgenos, descartando alimentos vetados y comidas favoritas, número de comidas y cuadrando tus macros (P, C, G) a ±10g y calorías a ±100 kcal.
                     </p>
                   </div>
 
@@ -543,6 +543,11 @@ export const Nutrition: React.FC = () => {
                     ) : (
                       <span style={{ color: "var(--text-muted)" }}>Calcula tus macros en Perfil</span>
                     )}
+                  </div>
+
+                  <div>
+                    <strong style={{ color: "var(--color-primary)", display: "block", marginBottom: "0.25rem" }}>🍽️ Comidas al Día</strong>
+                    <span>{userProfile?.meals_count || 3} comidas configuradas</span>
                   </div>
 
                   <div>

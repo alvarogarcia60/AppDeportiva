@@ -40,6 +40,8 @@ class UserProfile(Base):
     allergens = Column(String(500), nullable=True, default="")  # ej: "gluten,lactosa,huevo,frutos_secos"
     disliked_foods = Column(String(2000), nullable=True, default="")  # ej: "Boniato,Tofu,Cacahuetes"
     favorite_foods = Column(String(2000), nullable=True, default="")  # ej: "Pollo,Arroz blanco,Avena"
+    meals_count = Column(Integer, nullable=True, default=3)  # 3, 4, 5 comidas
+    meals_distribution = Column(String(1000), nullable=True, default="")  # JSON distribución % calorías por comida
     
     # Relación inversa
     user = relationship("User", back_populates="profile")

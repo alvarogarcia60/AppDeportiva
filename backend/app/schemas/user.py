@@ -32,6 +32,8 @@ class UserProfileBase(BaseModel):
     allergens: str | None = None
     disliked_foods: str | None = None
     favorite_foods: str | None = None
+    meals_count: int | None = 3
+    meals_distribution: str | None = None
 
 class UserProfileUpdate(UserProfileBase):
     weight: float | None = None  # To update BodyStat at the same time

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../services/api";
-import { Scale, Target, Trash2, Bot, ShieldAlert, Heart, X, Plus } from "lucide-react";
+import { Scale, Target, Trash2, Bot, ShieldAlert, Heart, X, Plus, Utensils } from "lucide-react";
 
 interface BodyStat {
   id: string;
@@ -23,6 +23,113 @@ interface Food {
   name: string;
 }
 
+export interface MealDistributionItem {
+  name: string;
+  pct: number; // Porcentaje entero (ej: 30 para 30%)
+  type: string;
+}
+
+const DEFAULT_DISTRIBUTIONS: Record<number, MealDistributionItem[]> = {
+  3: [
+    { name: "Desayuno", pct: 30, type: "desayuno" },
+    { name: "Almuerzo", pct: 40, type: "almuerzo" },
+    { name: "Cena", pct: 30, type: "cena" },
+  ],
+  4: [
+    { name: "Desayuno", pct: 20, type: "desayuno" },
+    { name: "Almuerzo", pct: 40, type: "almuerzo" },
+    { name: "Merienda", pct: 15, type: "snack" },
+    { name: "Cena", pct: 25, type: "cena" },
+  ],
+  5: [
+    { name: "Desayuno", pct: 20, type: "desayuno" },
+    { name: "Media Mañana", pct: 15, type: "snack" },
+    { name: "Almuerzo", pct: 35, type: "almuerzo" },
+    { name: "Merienda", pct: 15, type: "snack" },
+    { name: "Cena", pct: 15, type: "cena" },
+  ],
+};
+
+const PRESETS: Record<number, { label: string; dist: MealDistributionItem[] }[]> = {
+  3: [
+    {
+      label: "Equilibrado (30/40/30)",
+      dist: [
+        { name: "Desayuno", pct: 30, type: "desayuno" },
+        { name: "Almuerzo", pct: 40, type: "almuerzo" },
+        { name: "Cena", pct: 30, type: "cena" },
+      ],
+    },
+    {
+      label: "Desayuno Ligero (15/50/35)",
+      dist: [
+        { name: "Desayuno", pct: 15, type: "desayuno" },
+        { name: "Almuerzo", pct: 50, type: "almuerzo" },
+        { name: "Cena", pct: 35, type: "cena" },
+      ],
+    },
+    {
+      label: "Cena Ligera (35/45/20)",
+      dist: [
+        { name: "Desayuno", pct: 35, type: "desayuno" },
+        { name: "Almuerzo", pct: 45, type: "almuerzo" },
+        { name: "Cena", pct: 20, type: "cena" },
+      ],
+    },
+  ],
+  4: [
+    {
+      label: "Con Merienda Equilibrada (20/40/15/25)",
+      dist: [
+        { name: "Desayuno", pct: 20, type: "desayuno" },
+        { name: "Almuerzo", pct: 40, type: "almuerzo" },
+        { name: "Merienda", pct: 15, type: "snack" },
+        { name: "Cena", pct: 25, type: "cena" },
+      ],
+    },
+    {
+      label: "Cena Ligera con Merienda (25/45/15/15)",
+      dist: [
+        { name: "Desayuno", pct: 25, type: "desayuno" },
+        { name: "Almuerzo", pct: 45, type: "almuerzo" },
+        { name: "Merienda", pct: 15, type: "snack" },
+        { name: "Cena", pct: 15, type: "cena" },
+      ],
+    },
+    {
+      label: "Desayuno Fuerte (30/35/15/20)",
+      dist: [
+        { name: "Desayuno", pct: 30, type: "desayuno" },
+        { name: "Almuerzo", pct: 35, type: "almuerzo" },
+        { name: "Merienda", pct: 15, type: "snack" },
+        { name: "Cena", pct: 20, type: "cena" },
+      ],
+    },
+  ],
+  5: [
+    {
+      label: "Reparto Clásico 5 Comidas (20/15/35/15/15)",
+      dist: [
+        { name: "Desayuno", pct: 20, type: "desayuno" },
+        { name: "Media Mañana", pct: 15, type: "snack" },
+        { name: "Almuerzo", pct: 35, type: "almuerzo" },
+        { name: "Merienda", pct: 15, type: "snack" },
+        { name: "Cena", pct: 15, type: "cena" },
+      ],
+    },
+    {
+      label: "Almuerzo y Cena Fuertes (15/10/40/10/25)",
+      dist: [
+        { name: "Desayuno", pct: 15, type: "desayuno" },
+        { name: "Media Mañana", pct: 10, type: "snack" },
+        { name: "Almuerzo", pct: 40, type: "almuerzo" },
+        { name: "Merienda", pct: 10, type: "snack" },
+        { name: "Cena", pct: 25, type: "cena" },
+      ],
+    },
+  ],
+};
+
 interface UserProfile {
   gender: string;
   age: number | "";
@@ -35,6 +142,8 @@ interface UserProfile {
   allergens?: string;
   disliked_foods?: string;
   favorite_foods?: string;
+  meals_count?: number;
+  meals_distribution?: string;
 }
 
 const ALLERGEN_OPTIONS = [
@@ -65,7 +174,12 @@ export const Profile: React.FC = () => {
     allergens: "",
     disliked_foods: "",
     favorite_foods: "",
+    meals_count: 3,
+    meals_distribution: "",
   });
+
+  const [mealsCount, setMealsCount] = useState<number>(3);
+  const [mealsDistribution, setMealsDistribution] = useState<MealDistributionItem[]>(DEFAULT_DISTRIBUTIONS[3]);
 
   // Selectores para añadir alimentos
   const [selectedDislikedFood, setSelectedDislikedFood] = useState("");
@@ -80,6 +194,27 @@ export const Profile: React.FC = () => {
     try {
       try {
         const prof = await api.get<UserProfile>("/profile");
+        const mCount = prof.meals_count && [3, 4, 5].includes(prof.meals_count) ? prof.meals_count : 3;
+        setMealsCount(mCount);
+        if (prof.meals_distribution) {
+          try {
+            const parsed = JSON.parse(prof.meals_distribution);
+            if (Array.isArray(parsed) && parsed.length === mCount) {
+              setMealsDistribution(parsed.map((m: any) => ({
+                name: m.name,
+                pct: Math.round(Number(m.pct) <= 1.0 ? Number(m.pct) * 100 : Number(m.pct)),
+                type: m.type || "almuerzo"
+              })));
+            } else {
+              setMealsDistribution(DEFAULT_DISTRIBUTIONS[mCount]);
+            }
+          } catch {
+            setMealsDistribution(DEFAULT_DISTRIBUTIONS[mCount]);
+          }
+        } else {
+          setMealsDistribution(DEFAULT_DISTRIBUTIONS[mCount]);
+        }
+
         setProfile({
           gender: prof.gender || "M",
           age: prof.age || "",
@@ -92,6 +227,8 @@ export const Profile: React.FC = () => {
           allergens: prof.allergens || "",
           disliked_foods: prof.disliked_foods || "",
           favorite_foods: prof.favorite_foods || "",
+          meals_count: mCount,
+          meals_distribution: prof.meals_distribution || "",
         });
       } catch (e) {
         // Perfil aún no creado
@@ -115,6 +252,23 @@ export const Profile: React.FC = () => {
 
   const handleProfileChange = (field: keyof UserProfile, value: string | number) => {
     setProfile(prev => ({ ...prev, [field]: value }));
+  };
+
+  const handleMealsCountChange = (count: number) => {
+    setMealsCount(count);
+    setMealsDistribution(DEFAULT_DISTRIBUTIONS[count] || DEFAULT_DISTRIBUTIONS[3]);
+  };
+
+  const handlePctChange = (idx: number, val: number) => {
+    setMealsDistribution(prev => {
+      const copy = [...prev];
+      copy[idx] = { ...copy[idx], pct: Math.max(0, Math.min(100, Math.round(val))) };
+      return copy;
+    });
+  };
+
+  const handleApplyPreset = (dist: MealDistributionItem[]) => {
+    setMealsDistribution(dist.map(d => ({ ...d })));
   };
 
   // Manejo de alérgenos
@@ -166,6 +320,16 @@ export const Profile: React.FC = () => {
       return;
     }
 
+    const totalPct = mealsDistribution.reduce((acc, m) => acc + m.pct, 0);
+    let normalizedDist = mealsDistribution;
+    if (totalPct !== 100 && totalPct > 0) {
+      // Normalizar para que sume exactamente 100%
+      normalizedDist = mealsDistribution.map(m => ({
+        ...m,
+        pct: Math.round((m.pct / totalPct) * 100)
+      }));
+    }
+
     try {
       await api.post("/profile", {
         gender: profile.gender,
@@ -179,8 +343,14 @@ export const Profile: React.FC = () => {
         allergens: profile.allergens || "",
         disliked_foods: profile.disliked_foods || "",
         favorite_foods: profile.favorite_foods || "",
+        meals_count: Number(mealsCount),
+        meals_distribution: JSON.stringify(normalizedDist.map(m => ({
+          name: m.name,
+          pct: m.pct / 100.0,
+          type: m.type
+        }))),
       });
-      alert("¡Perfil y preferencias guardados! Tu Super Nutricionista ha actualizado tus macros y restricciones.");
+      alert("¡Perfil, comidas y preferencias guardados! Tu Super Nutricionista ha actualizado tus macros y restricciones.");
       loadData();
     } catch (err: any) {
       alert("Error al guardar perfil: " + err.message);
@@ -277,6 +447,144 @@ export const Profile: React.FC = () => {
                 <div className="form-group">
                   <label className="form-label">Días de Entrenamiento a la Semana</label>
                   <input type="number" min="3" max="6" className="form-input" value={profile.training_days} onChange={(e) => handleProfileChange('training_days', e.target.value)} required />
+                </div>
+
+                {/* SECCIÓN NÚMERO DE COMIDAS Y REPARTO CALÓRICO */}
+                <div style={{ marginTop: "1.5rem", paddingTop: "1.2rem", borderTop: "1px solid var(--border-color)" }}>
+                  <label className="form-label" style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontWeight: 700, fontSize: "0.95rem" }}>
+                    <Utensils size={18} color="var(--color-primary)" />
+                    Número de Comidas y Distribución Calórica
+                  </label>
+                  <p style={{ fontSize: "0.8rem", color: "var(--text-secondary)", marginBottom: "0.8rem" }}>
+                    Elige el número de comidas al día y el reparto de calorías (ej: desayunar ligero, cenar ligero o incluir merienda).
+                  </p>
+
+                  {/* Selector de número de comidas */}
+                  <div style={{ display: "flex", gap: "0.6rem", marginBottom: "1rem" }}>
+                    {[3, 4, 5].map((cnt) => (
+                      <button
+                        key={cnt}
+                        type="button"
+                        onClick={() => handleMealsCountChange(cnt)}
+                        style={{
+                          flex: 1,
+                          padding: "0.55rem 0.5rem",
+                          borderRadius: "8px",
+                          fontSize: "0.88rem",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                          border: mealsCount === cnt ? "2px solid var(--color-primary)" : "1px solid var(--border-color)",
+                          background: mealsCount === cnt ? "rgba(124, 58, 237, 0.18)" : "rgba(255, 255, 255, 0.03)",
+                          color: mealsCount === cnt ? "var(--color-primary)" : "var(--text-secondary)",
+                          transition: "all 0.2s"
+                        }}
+                      >
+                        {cnt} Comidas / día
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Presets rápidos */}
+                  <div style={{ marginBottom: "1rem" }}>
+                    <span style={{ fontSize: "0.78rem", color: "var(--text-muted)", display: "block", marginBottom: "0.4rem" }}>
+                      Estilos y Plantillas Rápidas:
+                    </span>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
+                      {(PRESETS[mealsCount] || []).map((preset, pIdx) => (
+                        <button
+                          key={pIdx}
+                          type="button"
+                          onClick={() => handleApplyPreset(preset.dist)}
+                          style={{
+                            padding: "0.35rem 0.7rem",
+                            borderRadius: "16px",
+                            fontSize: "0.78rem",
+                            cursor: "pointer",
+                            border: "1px solid var(--border-color)",
+                            background: "rgba(255, 255, 255, 0.05)",
+                            color: "var(--text-primary)",
+                            transition: "background 0.2s"
+                          }}
+                        >
+                          ⚡ {preset.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Sliders y porcentajes individuales por comida */}
+                  <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem", background: "rgba(0,0,0,0.2)", padding: "0.9rem", borderRadius: "10px", border: "1px solid var(--border-color)" }}>
+                    {mealsDistribution.map((meal, idx) => {
+                      const activeKcal = targetHistory[0]?.calories || 2000;
+                      const approxKcal = Math.round((activeKcal * meal.pct) / 100);
+                      return (
+                        <div key={idx} style={{ display: "flex", flexDirection: "column", gap: "0.3rem" }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "0.85rem" }}>
+                            <span style={{ fontWeight: 600 }}>{meal.name}</span>
+                            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                              <span style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>~{approxKcal} kcal</span>
+                              <input
+                                type="number"
+                                min="5"
+                                max="80"
+                                step="5"
+                                value={meal.pct}
+                                onChange={(e) => handlePctChange(idx, Number(e.target.value))}
+                                style={{
+                                  width: "55px",
+                                  padding: "0.2rem 0.4rem",
+                                  fontSize: "0.85rem",
+                                  textAlign: "center",
+                                  borderRadius: "6px",
+                                  background: "rgba(255,255,255,0.08)",
+                                  border: "1px solid var(--border-color)",
+                                  color: "var(--text-primary)"
+                                }}
+                              />
+                              <span style={{ fontSize: "0.85rem", fontWeight: 700 }}>%</span>
+                            </div>
+                          </div>
+                          <input
+                            type="range"
+                            min="5"
+                            max="70"
+                            step="5"
+                            value={meal.pct}
+                            onChange={(e) => handlePctChange(idx, Number(e.target.value))}
+                            style={{ accentColor: "var(--color-primary)", width: "100%", cursor: "pointer" }}
+                          />
+                        </div>
+                      );
+                    })}
+
+                    {/* Barra de estado del total 100% */}
+                    {(() => {
+                      const total = mealsDistribution.reduce((acc, m) => acc + m.pct, 0);
+                      const is100 = total === 100;
+                      return (
+                        <div style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          marginTop: "0.4rem",
+                          paddingTop: "0.6rem",
+                          borderTop: "1px solid var(--border-color)",
+                          fontSize: "0.82rem"
+                        }}>
+                          <span>Suma de reparto:</span>
+                          <span style={{
+                            fontWeight: 700,
+                            color: is100 ? "#34d399" : "#fb7185",
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "0.3rem"
+                          }}>
+                            {is100 ? "✓ 100%" : `⚠️ ${total}% (debe sumar 100%)`}
+                          </span>
+                        </div>
+                      );
+                    })()}
+                  </div>
                 </div>
 
                 {/* SECCIÓN ALÉRGENOS E INTOLERANCIAS */}

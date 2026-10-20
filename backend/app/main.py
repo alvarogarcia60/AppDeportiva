@@ -29,6 +29,10 @@ def ensure_schema_migrations():
                 conn.execute(text("ALTER TABLE user_profiles ADD COLUMN disliked_foods TEXT DEFAULT ''"))
             if "favorite_foods" not in cur_prof:
                 conn.execute(text("ALTER TABLE user_profiles ADD COLUMN favorite_foods TEXT DEFAULT ''"))
+            if "meals_count" not in cur_prof:
+                conn.execute(text("ALTER TABLE user_profiles ADD COLUMN meals_count INTEGER DEFAULT 3"))
+            if "meals_distribution" not in cur_prof:
+                conn.execute(text("ALTER TABLE user_profiles ADD COLUMN meals_distribution TEXT DEFAULT ''"))
             conn.commit()
     except Exception as e:
         print("Schema migration note:", e)

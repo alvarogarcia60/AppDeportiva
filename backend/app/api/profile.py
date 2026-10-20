@@ -53,6 +53,10 @@ def update_profile(
         profile.disliked_foods = profile_data.disliked_foods
     if profile_data.favorite_foods is not None:
         profile.favorite_foods = profile_data.favorite_foods
+    if profile_data.meals_count is not None:
+        profile.meals_count = profile_data.meals_count
+    if profile_data.meals_distribution is not None:
+        profile.meals_distribution = profile_data.meals_distribution
 
     # Update BodyStat if weight provided
     if profile_data.weight is not None:
