@@ -61,6 +61,7 @@ export const Nutrition: React.FC = () => {
   const [dailyLog, setDailyLog] = useState<DailyLog | null>(null);
   const [foods, setFoods] = useState<Food[]>([]);
   const [macroTarget, setMacroTarget] = useState<MacroTarget | null>(null);
+  const [userProfile, setUserProfile] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
   // Modales
@@ -107,6 +108,10 @@ export const Nutrition: React.FC = () => {
       if (targets.length > 0) {
         setMacroTarget(targets[0]);
       }
+      try {
+        const prof = await api.get("/profile");
+        setUserProfile(prof);
+      } catch (e) {}
     } catch (err) {
       console.error(err);
     } finally {
@@ -444,7 +449,7 @@ export const Nutrition: React.FC = () => {
                             {meal.meal_items.map((item) => (
                               <tr key={item.id} style={{ borderBottom: "1px solid rgba(255,255,255,0.02)" }}>
                                 <td style={{ padding: "0.5rem 0", fontWeight: 500 }}>{item.food.name}</td>
-                                <td style={{ padding: "0.5rem 0", textAlign: "right", color: "var(--text-secondary)" }}>{item.quantity}g</td>
+                                <td style={{ padding: "0.5rem 0", textAlign: "right", color: "var(--text-secondary)" }}>{Math.round(item.quantity)}g</td>
                                 <td style={{ padding: "0.5rem 0", textAlign: "right" }}>{Math.round(item.calculated_calories)} kcal</td>
                                 <td style={{ padding: "0.5rem 0", textAlign: "right" }}>{Math.round(item.calculated_protein)}g</td>
                                 <td style={{ padding: "0.5rem 0", textAlign: "right" }}>{Math.round(item.calculated_carbs)}g</td>
@@ -512,17 +517,108 @@ export const Nutrition: React.FC = () => {
           )}
 
           {activeTab === 'semanal' && (
-            <div>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}>
-                <h2>Plan Semanal</h2>
-                <button className="btn btn-primary" onClick={handleGenerateWeek} style={{ gap: "0.5rem", display: "flex", alignItems: "center" }}>
-                  <Sparkles size={16} /> Generar Plan Semanal con IA
-                </button>
+            <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
+              <div className="glass-card" style={{ border: "1px solid var(--color-primary)" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem", flexWrap: "wrap", gap: "1rem" }}>
+                  <div>
+                    <h2 style={{ fontSize: "1.3rem", fontWeight: 700, display: "flex", alignItems: "center", gap: "0.5rem", color: "var(--color-primary)" }}>
+                      <Sparkles size={20} /> Generador de Dieta Semanal Inteligente
+                    </h2>
+                    <p style={{ fontSize: "0.85rem", color: "var(--text-secondary)", marginTop: "0.25rem" }}>
+                      Diseña un menú de Lunes a Viernes con raciones redondas (sin decimales), respetando tus alérgenos, descartando alimentos vetados y cuadrando tus macros a ±100 kcal.
+                    </p>
+                  </div>
+
+                  <button className="btn btn-primary" onClick={handleGenerateWeek} style={{ gap: "0.5rem", display: "flex", alignItems: "center", padding: "0.6rem 1.2rem", fontWeight: 700 }}>
+                    <Sparkles size={18} /> Generar Plan Semanal con IA
+                  </button>
+                </div>
+
+                {/* Resumen de Preferencias y Filtros Activos */}
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "1rem", background: "rgba(255,255,255,0.02)", padding: "1rem", borderRadius: "var(--radius-sm)", border: "1px solid var(--border-color)", fontSize: "0.85rem" }}>
+                  <div>
+                    <strong style={{ color: "var(--color-secondary)", display: "block", marginBottom: "0.25rem" }}>🎯 Objetivo Calórico</strong>
+                    {macroTarget ? (
+                      <span>{Math.round(macroTarget.calories)} kcal (P: {Math.round(macroTarget.protein)}g | C: {Math.round(macroTarget.carbs)}g | G: {Math.round(macroTarget.fat)}g)</span>
+                    ) : (
+                      <span style={{ color: "var(--text-muted)" }}>Calcula tus macros en Perfil</span>
+                    )}
+                  </div>
+
+                  <div>
+                    <strong style={{ color: "#fb7185", display: "block", marginBottom: "0.25rem" }}>🛡️ Alérgenos Excluidos</strong>
+                    {userProfile?.allergens ? (
+                      <span style={{ color: "#fb7185" }}>{userProfile.allergens}</span>
+                    ) : (
+                      <span style={{ color: "var(--text-muted)" }}>Ninguno seleccionado</span>
+                    )}
+                  </div>
+
+                  <div>
+                    <strong style={{ color: "#f87171", display: "block", marginBottom: "0.25rem" }}>🚫 Alimentos Vetados</strong>
+                    {userProfile?.disliked_foods ? (
+                      <span>{userProfile.disliked_foods}</span>
+                    ) : (
+                      <span style={{ color: "var(--text-muted)" }}>Ninguno vetado</span>
+                    )}
+                  </div>
+
+                  <div>
+                    <strong style={{ color: "#34d399", display: "block", marginBottom: "0.25rem" }}>⭐ Favoritos Priorizados</strong>
+                    {userProfile?.favorite_foods ? (
+                      <span style={{ color: "#34d399" }}>{userProfile.favorite_foods}</span>
+                    ) : (
+                      <span style={{ color: "var(--text-muted)" }}>Ninguno específico</span>
+                    )}
+                  </div>
+                </div>
+
+                <div style={{ marginTop: "1rem", fontSize: "0.8rem", color: "var(--text-muted)" }}>
+                  💡 Para modificar tus alérgenos, gustos personales o calcular tus macros ideales, ve a la sección <strong>Perfil</strong>.
+                </div>
               </div>
-              <p style={{ color: "var(--text-secondary)" }}>
-                Asegúrate de configurar tu plantilla maestra primero. Luego elige la fecha de inicio en el registro diario, y la IA generará el plan automáticamente desde el Lunes.
-                Por ahora, visualiza el plan revisando los días individualmente en el Registro Diario.
-              </p>
+
+              {/* Selector de fecha de inicio y acceso a días de la semana */}
+              <div className="glass-card">
+                <h3 style={{ fontSize: "1.1rem", fontWeight: 700, marginBottom: "0.8rem" }}>Semana Activa</h3>
+                <div style={{ display: "flex", alignItems: "center", gap: "1rem", flexWrap: "wrap", marginBottom: "1rem" }}>
+                  <label style={{ fontSize: "0.85rem", color: "var(--text-secondary)" }}>Fecha de inicio (Lunes):</label>
+                  <input
+                    type="date"
+                    className="form-input"
+                    style={{ maxWidth: "200px" }}
+                    value={selectedDate}
+                    onChange={(e) => setSelectedDate(e.target.value)}
+                  />
+                </div>
+
+                <p style={{ fontSize: "0.85rem", color: "var(--text-secondary)", marginBottom: "1rem" }}>
+                  Días del menú semanal generado. Haz clic en cualquiera para abrir su desglose en el <strong>Registro Diario</strong>:
+                </p>
+
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: "0.8rem" }}>
+                  {["Lunes", "Martes", "Miércoles", "Jueves", "Viernes"].map((dayName, idx) => {
+                    const d = new Date(selectedDate + "T00:00:00");
+                    d.setDate(d.getDate() + idx);
+                    const iso = d.toISOString().split("T")[0];
+                    const isSelected = iso === selectedDate;
+                    return (
+                      <button
+                        key={dayName}
+                        onClick={() => {
+                          setSelectedDate(iso);
+                          setActiveTab("diario");
+                        }}
+                        className={`btn ${isSelected ? "btn-primary" : "btn-outline"}`}
+                        style={{ display: "flex", flexDirection: "column", padding: "0.6rem 0.8rem", alignItems: "center", gap: "0.2rem" }}
+                      >
+                        <span style={{ fontWeight: 700 }}>{dayName}</span>
+                        <span style={{ fontSize: "0.75rem", opacity: 0.8 }}>{d.toLocaleDateString("es-ES", { day: "numeric", month: "short" })}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           )}
 

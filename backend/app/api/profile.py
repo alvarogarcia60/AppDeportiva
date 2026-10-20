@@ -10,6 +10,7 @@ from app.services.nutrition_calculator import NutritionCalculator
 
 router = APIRouter()
 
+@router.get("", response_model=UserProfileResponse)
 @router.get("/", response_model=UserProfileResponse)
 def get_profile(
     current_user: User = Depends(get_current_user),
@@ -26,6 +27,7 @@ def get_profile(
     
     return response
 
+@router.post("", response_model=UserProfileResponse)
 @router.post("/", response_model=UserProfileResponse)
 def update_profile(
     profile_data: UserProfileUpdate,
@@ -44,6 +46,13 @@ def update_profile(
     profile.goal = profile_data.goal or profile.goal
     profile.diet_preference = profile_data.diet_preference or profile.diet_preference
     profile.training_days = profile_data.training_days or profile.training_days
+
+    if profile_data.allergens is not None:
+        profile.allergens = profile_data.allergens
+    if profile_data.disliked_foods is not None:
+        profile.disliked_foods = profile_data.disliked_foods
+    if profile_data.favorite_foods is not None:
+        profile.favorite_foods = profile_data.favorite_foods
 
     # Update BodyStat if weight provided
     if profile_data.weight is not None:

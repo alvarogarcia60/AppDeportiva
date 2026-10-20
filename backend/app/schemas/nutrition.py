@@ -25,6 +25,8 @@ class FoodBase(BaseModel):
     carbs_per_100g: float
     fat_per_100g: float
     serving_unit: str = "g"
+    allergens: Optional[str] = None
+    meal_type: Optional[str] = None
 
 class FoodCreate(FoodBase):
     pass
@@ -110,7 +112,6 @@ class FoodSwapRequest(BaseModel):
     target_food_id: str
     match_nutrient: str = "carbs"  # carbs, protein, fat, calories
 
-
 class FoodSwapResponse(BaseModel):
     target_food: FoodResponse
     target_quantity: float
@@ -122,7 +123,6 @@ class FoodSwapResponse(BaseModel):
     new_protein: float
     new_carbs: float
     new_fat: float
-
 
 # Meal Slots
 class MealSlotBase(BaseModel):
@@ -160,4 +160,3 @@ class DietTemplateResponse(DietTemplateBase):
 
     class Config:
         from_attributes = True
-

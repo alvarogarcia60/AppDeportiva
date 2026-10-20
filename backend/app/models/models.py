@@ -37,10 +37,12 @@ class UserProfile(Base):
     goal = Column(String(50), nullable=True) # perder_grasa, mantenimiento, ganar_musculo
     diet_preference = Column(String(50), nullable=True) # estandar, keto, low_carb, alta_proteina
     training_days = Column(Integer, nullable=True, default=3)
+    allergens = Column(String(500), nullable=True, default="")  # ej: "gluten,lactosa,huevo,frutos_secos"
+    disliked_foods = Column(String(2000), nullable=True, default="")  # ej: "Boniato,Tofu,Cacahuetes"
+    favorite_foods = Column(String(2000), nullable=True, default="")  # ej: "Pollo,Arroz blanco,Avena"
     
     # Relación inversa
     user = relationship("User", back_populates="profile")
-
 
 
 class BodyStat(Base):
@@ -178,7 +180,7 @@ class FoodCategory(Base):
     __tablename__ = "food_categories"
     
     id = Column(String(36), primary_key=True, default=generate_uuid)
-    name = Column(String(255), unique=True, index=True, nullable=False)  # ej. Carbohidratos, Grasas, Proteínas
+    name = Column(String(255), unique=True, index=True, nullable=False)  # ej. Carbohidratos, Grasas, Proteínas, Verduras
     description = Column(String(500), nullable=True)
     
     # Relaciones
@@ -196,6 +198,8 @@ class Food(Base):
     carbs_per_100g = Column(Float, nullable=False)
     fat_per_100g = Column(Float, nullable=False)
     serving_unit = Column(String(50), default="g")  # g, ml, unidad
+    allergens = Column(String(500), nullable=True, default="")  # ej: "gluten,lactosa,huevo,pescado,soja,frutos_secos"
+    meal_type = Column(String(200), nullable=True, default="almuerzo,cena")  # ej: "desayuno", "almuerzo,cena", "desayuno,almuerzo,cena"
     
     # Relaciones
     category = relationship("FoodCategory", back_populates="foods")
@@ -259,4 +263,3 @@ class MealSlot(Base):
     protein_category = relationship("FoodCategory", foreign_keys=[protein_category_id])
     carbs_category = relationship("FoodCategory", foreign_keys=[carbs_category_id])
     fat_category = relationship("FoodCategory", foreign_keys=[fat_category_id])
-

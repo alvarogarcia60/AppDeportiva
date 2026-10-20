@@ -1,0 +1,39 @@
+# Archivos a ignorar
+__pycache__/
+*.py[cod]
+*.pyc
+*.pyo
+*.egg-info/
+.venv/
+venv/
+
+# Python
+*.db-journal
+*.sqlite3
+*.log
+
+# Node
+frontend/node_modules/
+frontend/dist/
+node_modules/
+
+# Entornos
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# IDE
+.vscode/
+.idea/
+
+# Build
+build/
+dist/
+*.spec
+*.exe
+
+# Otros
+.DS_Store
+Thumbs.db
