@@ -1,11 +1,11 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import List, Optional, Dict
 from datetime import date
 
 # Registro de Peso/Grasa
 class BodyStatBase(BaseModel):
-    weight: float
-    body_fat_percentage: Optional[float] = None
+    weight: float = Field(gt=20, lt=400)  # kg
+    body_fat_percentage: Optional[float] = Field(default=None, ge=2, le=70)
     recorded_at: date
 
 class BodyStatCreate(BodyStatBase):

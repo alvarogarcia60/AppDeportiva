@@ -1,24 +1,31 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
+from app.core.database import SessionLocal
 from app.api import auth, workout, nutrition, stats, profile
+from app.services.catalog import seed_catalog
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # Catálogo común de alimentos y ejercicios (idempotente)
+    with SessionLocal() as db:
+        seed_catalog(db)
+    yield
+
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
-    openapi_url=f"{settings.API_V1_STR}/openapi.json"
+    openapi_url=f"{settings.API_V1_STR}/openapi.json",
+    lifespan=lifespan,
 )
 
-# Configuración de CORS para permitir peticiones desde el frontend (Vite React usa por defecto http://localhost:5173)
-origins = [
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-    "http://localhost:5174",
-    "http://127.0.0.1:5174",
-]
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=origins,
+    allow_origins=settings.cors_origins_list,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

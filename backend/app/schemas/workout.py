@@ -1,12 +1,12 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import List, Optional
 from datetime import datetime
 
 # Ejercicios
 class ExerciseBase(BaseModel):
-    name: str
-    muscle_group: str
-    equipment_type: str
+    name: str = Field(min_length=1, max_length=255)
+    muscle_group: str = Field(min_length=1, max_length=100)
+    equipment_type: str = Field(min_length=1, max_length=100)
     description: Optional[str] = None
 
 class ExerciseCreate(ExerciseBase):
@@ -14,6 +14,7 @@ class ExerciseCreate(ExerciseBase):
 
 class ExerciseResponse(ExerciseBase):
     id: str
+    owner_id: Optional[str] = None  # None = catálogo común
 
     class Config:
         from_attributes = True
@@ -21,9 +22,9 @@ class ExerciseResponse(ExerciseBase):
 # Ejercicio dentro de una Rutina (Template)
 class RoutineExerciseBase(BaseModel):
     exercise_id: str
-    order_index: int
-    target_sets: int
-    target_reps: int
+    order_index: int = Field(ge=0)
+    target_sets: int = Field(ge=1, le=20)
+    target_reps: int = Field(ge=1, le=100)
 
 class RoutineExerciseCreate(RoutineExerciseBase):
     pass
@@ -37,7 +38,7 @@ class RoutineExerciseResponse(RoutineExerciseBase):
 
 # Rutina (Template completo)
 class RoutineBase(BaseModel):
-    name: str
+    name: str = Field(min_length=1, max_length=255)
     description: Optional[str] = None
 
 class RoutineCreate(RoutineBase):
@@ -54,10 +55,10 @@ class RoutineResponse(RoutineBase):
 # Sets de Entrenamiento (Log real)
 class WorkoutSetBase(BaseModel):
     exercise_id: str
-    set_number: int
-    weight: float
-    reps: int
-    rpe: Optional[int] = None
+    set_number: int = Field(ge=1)
+    weight: float = Field(ge=0, le=1000)  # kg
+    reps: int = Field(ge=0, le=200)
+    rpe: Optional[int] = Field(default=None, ge=1, le=10)
     is_completed: bool = True
 
 class WorkoutSetCreate(WorkoutSetBase):

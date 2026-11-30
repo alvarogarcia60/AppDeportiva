@@ -13,3 +13,7 @@ dist/
 .DS_Store
 .vscode/*
 !.vscode/extensions.json
+
+# Bases de datos locales (pueden contener datos personales)
+*.db
+*.sqlite3

@@ -50,7 +50,10 @@ Arreglado ya en esta rama (cambios triviales): `.gitignore`, quitar `__pycache__
 
 ## 2. Plan priorizado
 
-### Fase 0 · Seguridad y cimientos (½-1 semana) · empezar por aquí
+### Fase 0 · Seguridad y cimientos · ✅ hecho en el PR #1 salvo lo marcado como pendiente
+Hecho: BD fuera del repo (sigue en la historia de git), claves foráneas + migración de limpieza, `SECRET_KEY`/CORS por `.env`, contraseña mínima de 8, validación de valores, alimentos y ejercicios propios por usuario, catálogo único en crudo cargado al arrancar, "Generar semana" respeta lo apuntado y no mete cantidades de 0 g, generador de rutinas sin 500 y sin borrar rutinas manuales, `VITE_API_URL`, fechas locales, restos de Vite, 17 tests.
+Pendiente: borrar la BD de la historia de git, límite de intentos de login, React Router + TanStack Query, GET sin efectos secundarios.
+
 1. **C1**: quitar `fittrack.db` del repo y de la historia; cambiar la contraseña expuesta si se reutiliza.
 2. **C2-C3**: no borrar diarios con datos al generar (preguntar o solo rellenar días vacíos); activar `PRAGMA foreign_keys=ON` y validar ids en la API.
 3. **C4-C5**: `SECRET_KEY` y URL de la API en `.env` (`VITE_API_URL`), contraseña mínima, alimentos/ejercicios propios por usuario (`owner_id`) además del catálogo común, validación de valores (sin negativos).

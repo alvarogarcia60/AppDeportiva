@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../services/api";
+import { todayLocal, addDays } from "../utils/date";
 import { Coffee, Plus, Trash2, RefreshCw, ChevronLeft, ChevronRight, Droplet, Sparkles } from "lucide-react";
 
 interface Food {
@@ -57,7 +58,7 @@ interface SwapResponse {
 
 export const Nutrition: React.FC = () => {
   const [activeTab, setActiveTab] = useState<"diario" | "semanal" | "plantilla">("diario");
-  const [selectedDate, setSelectedDate] = useState<string>(new Date().toISOString().split("T")[0]);
+  const [selectedDate, setSelectedDate] = useState<string>(todayLocal());
   const [dailyLog, setDailyLog] = useState<DailyLog | null>(null);
   const [foods, setFoods] = useState<Food[]>([]);
   const [macroTarget, setMacroTarget] = useState<MacroTarget | null>(null);
@@ -115,15 +116,11 @@ export const Nutrition: React.FC = () => {
   };
 
   const handlePrevDate = () => {
-    const d = new Date(selectedDate);
-    d.setDate(d.getDate() - 1);
-    setSelectedDate(d.toISOString().split("T")[0]);
+    setSelectedDate(addDays(selectedDate, -1));
   };
 
   const handleNextDate = () => {
-    const d = new Date(selectedDate);
-    d.setDate(d.getDate() + 1);
-    setSelectedDate(d.toISOString().split("T")[0]);
+    setSelectedDate(addDays(selectedDate, 1));
   };
 
   const handleAddItem = async (e: React.FormEvent) => {
@@ -208,9 +205,9 @@ export const Nutrition: React.FC = () => {
   const handleGenerateWeek = async () => {
     try {
       setLoading(true);
-      await api.post("/nutrition/generate-week", { start_date: selectedDate });
+      const res = await api.post<{ message: string }>("/nutrition/generate-week", { start_date: selectedDate });
       await loadData();
-      alert("¡Plan semanal generado con éxito!");
+      alert(res?.message || "Plan semanal generado.");
     } catch (err: any) {
       alert(err.message || "Error al generar el plan semanal");
     } finally {
@@ -516,11 +513,11 @@ export const Nutrition: React.FC = () => {
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}>
                 <h2>Plan Semanal</h2>
                 <button className="btn btn-primary" onClick={handleGenerateWeek} style={{ gap: "0.5rem", display: "flex", alignItems: "center" }}>
-                  <Sparkles size={16} /> Generar Plan Semanal con IA
+                  <Sparkles size={16} /> Generar plan semanal
                 </button>
               </div>
               <p style={{ color: "var(--text-secondary)" }}>
-                Asegúrate de configurar tu plantilla maestra primero. Luego elige la fecha de inicio en el registro diario, y la IA generará el plan automáticamente desde el Lunes.
+                Asegúrate de configurar tu plantilla maestra primero. Luego elige la fecha de inicio en el registro diario, y se generará el plan automáticamente. Los días en los que ya hayas apuntado comidas no se modifican.
                 Por ahora, visualiza el plan revisando los días individualmente en el Registro Diario.
               </p>
             </div>

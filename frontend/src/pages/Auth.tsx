@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { api } from "../services/api";
+import { api, API_BASE_URL } from "../services/api";
 import { Dumbbell } from "lucide-react";
 
 interface AuthProps {
@@ -25,7 +25,7 @@ export const Auth: React.FC<AuthProps> = ({ onLoginSuccess }) => {
         params.append("username", email);
         params.append("password", password);
 
-        const response = await fetch("http://127.0.0.1:8000/api/v1/auth/login", {
+        const response = await fetch(`${API_BASE_URL}/auth/login`, {
           method: "POST",
           headers: {
             "Content-Type": "application/x-www-form-urlencoded",
@@ -102,7 +102,7 @@ export const Auth: React.FC<AuthProps> = ({ onLoginSuccess }) => {
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
               required
-              minLength={6}
+              minLength={8}
             />
           </div>
 
