@@ -110,7 +110,12 @@ class RoutineExercise(Base):
     exercise_id = Column(String(36), ForeignKey("exercises.id", ondelete="CASCADE"), nullable=False)
     order_index = Column(Integer, nullable=False)
     target_sets = Column(Integer, nullable=False, default=3)
-    target_reps = Column(Integer, nullable=False, default=10)
+    # Rango de repeticiones objetivo (doble progresión): p. ej. 8-12. Si min == max, reps fijas.
+    target_reps_min = Column(Integer, nullable=False, default=8)
+    target_reps_max = Column(Integer, nullable=False, default=12)
+    # Cuánto subir cuando se alcanza el techo del rango (kg). NULL = según el equipamiento.
+    weight_increment = Column(Float, nullable=True)
+    notes = Column(String(1000), nullable=True)  # notas fijas del ejercicio en esta rutina
     
     # Relaciones
     routine = relationship("Routine", back_populates="routine_exercises")
@@ -125,12 +130,21 @@ class WorkoutSession(Base):
     routine_id = Column(String(36), ForeignKey("routines.id", ondelete="SET NULL"), nullable=True)
     name = Column(String(255), nullable=False)  # ej. Entrenamiento Empuje
     date = Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
-    notes = Column(String(1000), nullable=True)
-    
+    # True cuando no se sabe la fecha real (p. ej. marcas importadas): `date` es aproximada
+    # y solo sirve para ordenar.
+    date_is_estimated = Column(Boolean, nullable=False, default=False)
+    notes = Column(String(2000), nullable=True)
+    # Origen de la sesión cuando no se registró en la app (p. ej. "import:marcas")
+    source = Column(String(100), nullable=True)
+
     # Relaciones
     user = relationship("User", back_populates="workout_sessions")
     routine = relationship("Routine", back_populates="workout_sessions")
-    workout_sets = relationship("WorkoutSet", back_populates="workout_session", cascade="all, delete-orphan")
+    workout_sets = relationship(
+        "WorkoutSet", back_populates="workout_session", cascade="all, delete-orphan",
+        order_by="WorkoutSet.position",
+    )
+    exercise_notes = relationship("WorkoutExerciseNote", back_populates="workout_session", cascade="all, delete-orphan")
 
 
 class WorkoutSet(Base):
@@ -140,14 +154,32 @@ class WorkoutSet(Base):
     workout_session_id = Column(String(36), ForeignKey("workout_sessions.id", ondelete="CASCADE"), nullable=False)
     exercise_id = Column(String(36), ForeignKey("exercises.id"), nullable=False)
     set_number = Column(Integer, nullable=False)
-    weight = Column(Float, nullable=False)  # en kg
-    reps = Column(Integer, nullable=False)
-    rpe = Column(Integer, nullable=True)  # RPE (1-10)
+    position = Column(Integer, nullable=False, default=0)  # orden de registro dentro de la sesión
+    # 0 = serie principal; 1, 2... = bajadas de un dropset de esa misma serie
+    drop_index = Column(Integer, nullable=False, default=0)
+    weight = Column(Float, nullable=False)  # en kg (por lado si per_side)
+    per_side = Column(Boolean, nullable=False, default=False)  # "20 por lado"
+    reps = Column(Float, nullable=True)  # admite medias repes (7.5); NULL = no se anotó
+    rpe = Column(Float, nullable=True)  # RPE (1-10)
+    to_failure = Column(Boolean, nullable=False, default=False)
     is_completed = Column(Boolean, default=True)
-    
+
     # Relaciones
     workout_session = relationship("WorkoutSession", back_populates="workout_sets")
     exercise = relationship("Exercise", back_populates="workout_sets")
+
+
+class WorkoutExerciseNote(Base):
+    """Nota de un ejercicio concreto en una sesión ("Última muy dura")."""
+    __tablename__ = "workout_exercise_notes"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    workout_session_id = Column(String(36), ForeignKey("workout_sessions.id", ondelete="CASCADE"), nullable=False, index=True)
+    exercise_id = Column(String(36), ForeignKey("exercises.id", ondelete="CASCADE"), nullable=False)
+    note = Column(String(1000), nullable=False)
+
+    workout_session = relationship("WorkoutSession", back_populates="exercise_notes")
+    exercise = relationship("Exercise")
 
 
 class DailyLog(Base):

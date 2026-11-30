@@ -26,11 +26,11 @@ class RoutineGenerator:
         
         # Determine sets and reps based on goal
         if goal == "ganar_musculo":
-            target_sets, target_reps = 4, 10
+            target_sets, reps_range = 4, (8, 12)
         elif goal == "perder_grasa":
-            target_sets, target_reps = 3, 12
+            target_sets, reps_range = 3, (10, 15)
         else:
-            target_sets, target_reps = 3, 10
+            target_sets, reps_range = 3, (8, 12)
 
         # Ejercicios visibles para el usuario (catálogo común + propios), por grupo
         from app.services.catalog import visible_exercises
@@ -111,7 +111,8 @@ class RoutineGenerator:
                     exercise_id=ex.id,
                     order_index=idx,
                     target_sets=target_sets,
-                    target_reps=target_reps
+                    target_reps_min=reps_range[0],
+                    target_reps_max=reps_range[1],
                 )
                 self.session.add(re)
 
