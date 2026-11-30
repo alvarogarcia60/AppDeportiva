@@ -263,3 +263,15 @@ def test_importar_marcas(client, other_client):
 def test_importar_texto_sin_marcas(client):
     rep = client.post(f"{API}/workouts/import-marks", json={"text": "# Hola\nnada"}).json()
     assert rep["sessions_created"] == 0 and rep["warnings"]
+
+
+def test_curl_femoral_siempre_sentado(client):
+    sheet = """# Marcas — Octubre 2026
+## LEGS
+### Curl femoral (2×10-12)
+- 1º: 27×10, 25,3×12
+- 2º (sentado): 32×12, 32×12
+"""
+    client.post(f"{API}/workouts/import-marks", json={"text": sheet})
+    names = {st["exercise"]["name"] for s in client.get(f"{API}/workouts/sessions").json() for st in s["workout_sets"]}
+    assert names == {"Curl femoral sentado"}

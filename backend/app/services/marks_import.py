@@ -65,13 +65,7 @@ EXERCISE_MAP: dict[str, dict] = {
     "curl predicador": {"name": "Curl predicador"},
     "curl en banco inclinado con mancuernas": {"name": "Curl inclinado con mancuernas"},
     "sentadilla hack": {"name": "Sentadilla hack", "per_side": True},
-    "curl femoral": {
-        "name": "Curl femoral sentado",
-        "variants": {"sentado": "Curl femoral sentado"},
-        # La 1ª sesión de noviembre no fue en la máquina sentado: no se mezcla con ella
-        "default": "Curl femoral (otra máquina)",
-        "group": "Piernas",
-    },
+    "curl femoral": {"name": "Curl femoral sentado", "variants": {"sentado": "Curl femoral sentado"}},
     "aductores / abductores": {
         "name": "Aductores en máquina",
         "variants": {"abductores": "Abductores en máquina", "aductores": "Aductores en máquina"},
