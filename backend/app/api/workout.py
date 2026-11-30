@@ -2,14 +2,17 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from typing import List
 from app.core.database import get_db
-from app.models.models import User, Exercise, Routine, RoutineExercise, WorkoutSession, WorkoutSet
+from app.models.models import User, Exercise, Routine, RoutineExercise, WorkoutSession, WorkoutSet, WorkoutExerciseNote
 from app.schemas.workout import (
     ExerciseResponse, ExerciseCreate,
     RoutineResponse, RoutineCreate,
-    WorkoutSessionResponse, WorkoutSessionCreate
+    WorkoutSessionResponse, WorkoutSessionCreate,
+    RoutineProgression, ImportRequest, ImportResult,
 )
 from app.api.deps import get_current_user
 from app.services.catalog import visible_exercises
+from app.services.marks_import import import_marks
+from app.services.progression import progression_for
 from app.services.routine_generator import RoutineGenerator
 
 router = APIRouter(prefix="/workouts", tags=["workouts"])
@@ -64,30 +67,64 @@ def get_routines(db: Session = Depends(get_db), current_user: User = Depends(get
 def create_routine(routine_in: RoutineCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     _check_exercises_visible(db, current_user.id, [re.exercise_id for re in routine_in.routine_exercises])
 
-    # Crear rutina
     db_routine = Routine(
         user_id=current_user.id,
         name=routine_in.name,
         description=routine_in.description
     )
     db.add(db_routine)
-    db.commit()
-    db.refresh(db_routine)
-    
-    # Añadir ejercicios asociados
-    for idx, re in enumerate(routine_in.routine_exercises):
-        db_re = RoutineExercise(
-            routine_id=db_routine.id,
-            exercise_id=re.exercise_id,
-            order_index=re.order_index if re.order_index is not None else idx,
-            target_sets=re.target_sets,
-            target_reps=re.target_reps
-        )
-        db.add(db_re)
-    
+    db.flush()
+    _add_routine_exercises(db, db_routine, routine_in)
     db.commit()
     db.refresh(db_routine)
     return db_routine
+
+
+def _add_routine_exercises(db: Session, routine: Routine, routine_in: RoutineCreate) -> None:
+    for idx, re in enumerate(routine_in.routine_exercises):
+        db.add(RoutineExercise(
+            routine_id=routine.id,
+            exercise_id=re.exercise_id,
+            order_index=re.order_index if re.order_index is not None else idx,
+            target_sets=re.target_sets,
+            target_reps_min=re.target_reps_min,
+            target_reps_max=re.target_reps_max,
+            weight_increment=re.weight_increment,
+            notes=re.notes,
+        ))
+
+
+def _get_own_routine(db: Session, routine_id: str, user_id: str) -> Routine:
+    routine = db.query(Routine).filter(Routine.id == routine_id, Routine.user_id == user_id).first()
+    if not routine:
+        raise HTTPException(status_code=404, detail="Rutina no encontrada")
+    return routine
+
+
+@router.put("/routines/{routine_id}", response_model=RoutineResponse)
+def update_routine(routine_id: str, routine_in: RoutineCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """Sustituye nombre, descripción y ejercicios. Las sesiones ya registradas no cambian."""
+    db_routine = _get_own_routine(db, routine_id, current_user.id)
+    _check_exercises_visible(db, current_user.id, [re.exercise_id for re in routine_in.routine_exercises])
+    db_routine.name = routine_in.name
+    db_routine.description = routine_in.description
+    db_routine.routine_exercises.clear()
+    db.flush()
+    _add_routine_exercises(db, db_routine, routine_in)
+    db.commit()
+    db.refresh(db_routine)
+    return db_routine
+
+
+@router.get("/routines/{routine_id}/next", response_model=RoutineProgression)
+def get_routine_progression(routine_id: str, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """Para cada ejercicio: lo que hiciste la vez pasada y qué toca hoy (doble progresión)."""
+    routine = _get_own_routine(db, routine_id, current_user.id)
+    return {
+        "routine_id": routine.id,
+        "routine_name": routine.name,
+        "exercises": [progression_for(db, current_user.id, rex) for rex in routine.routine_exercises],
+    }
 
 @router.delete("/routines/{routine_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_routine(routine_id: str, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
@@ -111,32 +148,32 @@ def create_workout_session(session_in: WorkoutSessionCreate, db: Session = Depen
         owned = db.query(Routine).filter(Routine.id == session_in.routine_id, Routine.user_id == current_user.id).first()
         if not owned:
             raise HTTPException(status_code=404, detail="Rutina no encontrada")
-    _check_exercises_visible(db, current_user.id, [ws.exercise_id for ws in session_in.workout_sets])
+    _check_exercises_visible(
+        db, current_user.id,
+        [ws.exercise_id for ws in session_in.workout_sets] + [n.exercise_id for n in session_in.exercise_notes],
+    )
 
     db_session = WorkoutSession(
         user_id=current_user.id,
         routine_id=session_in.routine_id,
         name=session_in.name,
         date=session_in.date,
+        date_is_estimated=session_in.date_is_estimated,
         notes=session_in.notes
     )
     db.add(db_session)
-    db.commit()
-    db.refresh(db_session)
-    
-    # Crear los sets asociados
-    for ws in session_in.workout_sets:
-        db_set = WorkoutSet(
+    db.flush()
+
+    # Series (y bajadas de dropsets) en el orden en que se registraron
+    for position, ws in enumerate(session_in.workout_sets):
+        db.add(WorkoutSet(
             workout_session_id=db_session.id,
-            exercise_id=ws.exercise_id,
-            set_number=ws.set_number,
-            weight=ws.weight,
-            reps=ws.reps,
-            rpe=ws.rpe,
-            is_completed=ws.is_completed
-        )
-        db.add(db_set)
-    
+            position=position,
+            **ws.model_dump(),
+        ))
+    for n in session_in.exercise_notes:
+        db.add(WorkoutExerciseNote(workout_session_id=db_session.id, exercise_id=n.exercise_id, note=n.note.strip()))
+
     db.commit()
     db.refresh(db_session)
     return db_session
@@ -150,3 +187,13 @@ def delete_workout_session(session_id: str, db: Session = Depends(get_db), curre
     db.delete(db_session)
     db.commit()
     return None
+
+
+# --- IMPORTAR MARCAS ---
+
+@router.post("/import-marks", response_model=ImportResult)
+def import_marks_endpoint(body: ImportRequest, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """Importa una hoja de marcas en Markdown (formato `peso×reps`) a las rutinas y el
+    historial del usuario. No duplica sesiones ya importadas."""
+    report = import_marks(db, current_user.id, body.text)
+    return report.__dict__

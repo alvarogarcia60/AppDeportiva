@@ -1,83 +1,45 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { api } from "../services/api";
-import { Dumbbell, Plus, Trash2, Calendar, CheckCircle2, Play } from "lucide-react";
+import { Dumbbell, Plus, Trash2, Calendar, Play, Pencil, Upload } from "lucide-react";
+import type { Exercise, ImportResult, Routine, WorkoutSession, WorkoutSet } from "../types/workout";
+import { ActiveWorkout } from "../components/workout/ActiveWorkout";
+import { draftFromRoutine, freeDraft, loadDraft, type WorkoutDraft } from "../components/workout/workoutDraft";
+import { formatRange, formatSets, parseNum } from "../utils/sets";
 
-interface Exercise {
-  id: string;
-  name: string;
-  muscle_group: string;
-  equipment_type: string;
-  description?: string;
-}
-
-interface RoutineExercise {
-  id: string;
-  exercise: Exercise;
-  order_index: number;
-  target_sets: number;
-  target_reps: number;
-}
-
-interface Routine {
-  id: string;
-  name: string;
-  description?: string;
-  created_at: string;
-  routine_exercises: RoutineExercise[];
-}
-
-interface WorkoutSet {
-  id: string;
-  set_number: number;
-  weight: number;
-  reps: number;
-  rpe?: number;
-  is_completed: boolean;
-  exercise: Exercise;
-}
-
-interface WorkoutSession {
-  id: string;
-  name: string;
-  date: string;
-  notes?: string;
-  workout_sets: WorkoutSet[];
-}
-
-interface ActiveSet {
+interface RoutineExerciseForm {
   exercise_id: string;
-  exercise_name: string;
-  set_number: number;
-  weight: string;
-  reps: string;
-  rpe: string;
+  target_sets: number;
+  target_reps_min: number;
+  target_reps_max: number;
+  weight_increment: string;
+  notes: string;
 }
+
+const numInput: React.CSSProperties = { padding: "0.3rem 0.5rem" };
 
 export const Gym: React.FC = () => {
   const [exercises, setExercises] = useState<Exercise[]>([]);
   const [routines, setRoutines] = useState<Routine[]>([]);
   const [history, setHistory] = useState<WorkoutSession[]>([]);
-  
-  // UI Panels
-  const [view, setView] = useState<"list" | "create_routine" | "active_workout" | "exercises">("list");
-  
-  // Create Routine Form
+
+  // Un entreno a medias (guardado en el navegador) se retoma al volver
+  const [draft, setDraft] = useState<WorkoutDraft | null>(() => loadDraft());
+  const [view, setView] = useState<"list" | "create_routine" | "active_workout" | "exercises">(() => (loadDraft() ? "active_workout" : "list"));
+
+  // Formulario de rutina (crear o editar)
+  const [editingRoutineId, setEditingRoutineId] = useState<string | null>(null);
   const [newRoutineName, setNewRoutineName] = useState("");
   const [newRoutineDesc, setNewRoutineDesc] = useState("");
-  const [selectedExs, setSelectedExs] = useState<{ exercise_id: string; target_sets: number; target_reps: number }[]>([]);
-  
-  // Active Workout Log Form
-  const [activeName, setActiveName] = useState("");
-  const [activeRoutineId, setActiveRoutineId] = useState<string | undefined>(undefined);
-  const [activeNotes, setActiveNotes] = useState("");
-  const [activeSets, setActiveSets] = useState<ActiveSet[]>([]);
-  
-  // Create Custom Exercise Form
+  const [selectedExs, setSelectedExs] = useState<RoutineExerciseForm[]>([]);
+
+  // Crear ejercicio propio
   const [exName, setExName] = useState("");
   const [exMuscle, setExMuscle] = useState("Pecho");
   const [exEquip, setExEquip] = useState("Barra");
   const [exDesc, setExDesc] = useState("");
   const [showExModal, setShowExModal] = useState(false);
+
+  const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     loadAll();
@@ -85,13 +47,13 @@ export const Gym: React.FC = () => {
 
   const loadAll = async () => {
     try {
-      const exs = await api.get<Exercise[]>("/workouts/exercises");
+      const [exs, rts, hist] = await Promise.all([
+        api.get<Exercise[]>("/workouts/exercises"),
+        api.get<Routine[]>("/workouts/routines"),
+        api.get<WorkoutSession[]>("/workouts/sessions"),
+      ]);
       setExercises(exs);
-      
-      const rts = await api.get<Routine[]>("/workouts/routines");
       setRoutines(rts);
-      
-      const hist = await api.get<WorkoutSession[]>("/workouts/sessions");
       setHistory(hist);
     } catch (err) {
       console.error("Error al cargar datos:", err);
@@ -117,43 +79,67 @@ export const Gym: React.FC = () => {
     }
   };
 
-  // Rutina: añadir ejercicio a la plantilla
+  // --- Rutinas ---
+  const openRoutineForm = (routine?: Routine) => {
+    setEditingRoutineId(routine?.id ?? null);
+    setNewRoutineName(routine?.name ?? "");
+    setNewRoutineDesc(routine?.description ?? "");
+    setSelectedExs(
+      (routine?.routine_exercises ?? []).map((re) => ({
+        exercise_id: re.exercise.id,
+        target_sets: re.target_sets,
+        target_reps_min: re.target_reps_min,
+        target_reps_max: re.target_reps_max,
+        weight_increment: re.weight_increment != null ? String(re.weight_increment).replace(".", ",") : "",
+        notes: re.notes ?? "",
+      }))
+    );
+    setView("create_routine");
+  };
+
   const addExerciseToTemplate = (exId: string) => {
-    setSelectedExs([...selectedExs, { exercise_id: exId, target_sets: 3, target_reps: 10 }]);
+    setSelectedExs([...selectedExs, { exercise_id: exId, target_sets: 2, target_reps_min: 8, target_reps_max: 12, weight_increment: "", notes: "" }]);
+  };
+
+  const updateTemplateExercise = (idx: number, patch: Partial<RoutineExerciseForm>) => {
+    setSelectedExs(selectedExs.map((se, i) => (i === idx ? { ...se, ...patch } : se)));
   };
 
   const removeExerciseFromTemplate = (idx: number) => {
     setSelectedExs(selectedExs.filter((_, i) => i !== idx));
   };
 
-  // Crear Rutina completa
   const handleSaveRoutine = async () => {
     if (!newRoutineName.trim()) return alert("Asigna un nombre a la rutina");
     if (selectedExs.length === 0) return alert("Añade al menos un ejercicio");
-    
+    if (selectedExs.some((se) => se.target_reps_min > se.target_reps_max)) {
+      return alert("En el rango de reps, el mínimo no puede ser mayor que el máximo");
+    }
+    const body = {
+      name: newRoutineName,
+      description: newRoutineDesc,
+      routine_exercises: selectedExs.map((se, idx) => ({
+        exercise_id: se.exercise_id,
+        order_index: idx,
+        target_sets: se.target_sets,
+        target_reps_min: se.target_reps_min,
+        target_reps_max: se.target_reps_max,
+        weight_increment: parseNum(se.weight_increment),
+        notes: se.notes.trim() || null,
+      })),
+    };
     try {
-      await api.post("/workouts/routines", {
-        name: newRoutineName,
-        description: newRoutineDesc,
-        routine_exercises: selectedExs.map((se, idx) => ({
-          exercise_id: se.exercise_id,
-          order_index: idx,
-          target_sets: se.target_sets,
-          target_reps: se.target_reps
-        }))
-      });
-      setNewRoutineName("");
-      setNewRoutineDesc("");
-      setSelectedExs([]);
+      if (editingRoutineId) await api.request(`/workouts/routines/${editingRoutineId}`, { method: "PUT", body });
+      else await api.post("/workouts/routines", body);
       setView("list");
       loadAll();
-    } catch (err) {
-      console.error(err);
+    } catch (err: any) {
+      alert(err.message || "No se pudo guardar la rutina");
     }
   };
 
   const handleDeleteRoutine = async (id: string) => {
-    if (!confirm("¿Seguro que deseas eliminar esta rutina?")) return;
+    if (!confirm("¿Seguro que deseas eliminar esta rutina? Las sesiones ya registradas se conservan.")) return;
     try {
       await api.delete(`/workouts/routines/${id}`);
       loadAll();
@@ -173,107 +159,43 @@ export const Gym: React.FC = () => {
     }
   };
 
-  // Activar Entrenamiento desde una Rutina
-  const startRoutineWorkout = (routine: Routine) => {
-    setActiveName(`Sesión: ${routine.name}`);
-    setActiveRoutineId(routine.id);
-    setActiveNotes("");
-    
-    // Pre-poblar los sets a registrar según la plantilla
-    const initialSets: ActiveSet[] = [];
-    routine.routine_exercises.forEach((re) => {
-      for (let s = 1; s <= re.target_sets; s++) {
-        initialSets.push({
-          exercise_id: re.exercise.id,
-          exercise_name: re.exercise.name,
-          set_number: s,
-          weight: "",
-          reps: re.target_reps.toString(),
-          rpe: ""
-        });
-      }
-    });
-    
-    setActiveSets(initialSets);
-    setView("active_workout");
-  };
-
-  // Empezar entrenamiento libre
-  const startFreeWorkout = () => {
-    setActiveName("Entrenamiento Libre");
-    setActiveRoutineId(undefined);
-    setActiveNotes("");
-    setActiveSets([]);
-    setView("active_workout");
-  };
-
-  const addActiveSet = (exercise: Exercise) => {
-    // Buscar cuántos sets de este ejercicio ya hay
-    const existingSetsCount = activeSets.filter(s => s.exercise_id === exercise.id).length;
-    
-    setActiveSets([
-      ...activeSets,
-      {
-        exercise_id: exercise.id,
-        exercise_name: exercise.name,
-        set_number: existingSetsCount + 1,
-        weight: "",
-        reps: "10",
-        rpe: ""
-      }
-    ]);
-  };
-
-  const updateActiveSet = (index: number, field: keyof ActiveSet, value: string) => {
-    const copy = [...activeSets];
-    copy[index] = { ...copy[index], [field]: value };
-    setActiveSets(copy);
-  };
-
-  const removeActiveSet = (index: number) => {
-    setActiveSets(activeSets.filter((_, i) => i !== index));
-  };
-
-  // Guardar Entrenamiento real
-  const handleSaveWorkoutSession = async () => {
-    if (activeSets.length === 0) return alert("Registra al menos una serie levantada");
-    
-    // Validar datos ingresados
-    const formattedSets = activeSets.map((s) => {
-      const weightNum = parseFloat(s.weight);
-      const repsNum = parseInt(s.reps);
-      const rpeNum = s.rpe ? parseInt(s.rpe) : undefined;
-      
-      if (isNaN(weightNum) || isNaN(repsNum)) {
-        return null;
-      }
-      
-      return {
-        exercise_id: s.exercise_id,
-        set_number: s.set_number,
-        weight: weightNum,
-        reps: repsNum,
-        rpe: rpeNum,
-        is_completed: true
-      };
-    });
-
-    if (formattedSets.includes(null)) {
-      return alert("Por favor, introduce valores numéricos válidos en Peso y Repeticiones de todas las series.");
+  // --- Entreno en curso ---
+  const startWorkout = async (routine?: Routine) => {
+    if (draft && !confirm("Tienes un entreno sin guardar. ¿Empezar otro y descartarlo?")) {
+      setView("active_workout");
+      return;
     }
-
     try {
-      await api.post("/workouts/sessions", {
-        routine_id: activeRoutineId,
-        name: activeName,
-        date: new Date().toISOString(),
-        notes: activeNotes,
-        workout_sets: formattedSets
-      });
-      setView("list");
+      setDraft(routine ? await draftFromRoutine(routine) : freeDraft());
+      setView("active_workout");
+    } catch (err: any) {
+      alert(err.message || "No se pudo preparar el entreno");
+    }
+  };
+
+  const closeWorkout = (saved: boolean) => {
+    setDraft(null);
+    setView("list");
+    if (saved) loadAll();
+  };
+
+  // --- Importar marcas ---
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const r = await api.post<ImportResult>("/workouts/import-marks", { text });
+      const lines = [
+        `Sesiones importadas: ${r.sessions_created}` + (r.sessions_skipped ? ` (ya estaban: ${r.sessions_skipped})` : ""),
+        `Rutinas nuevas: ${r.routines_created}`,
+        ...r.warnings.map((w) => `⚠️ ${w}`),
+      ];
+      alert(lines.join("\n"));
       loadAll();
-    } catch (err) {
-      console.error(err);
+    } catch (err: any) {
+      alert(err.message || "No se pudo importar el archivo");
     }
   };
 
@@ -289,44 +211,51 @@ export const Gym: React.FC = () => {
 
   return (
     <div className="content-area">
-      {/* Cabecera dinámica según vista */}
       {view === "list" && (
         <div className="page-header" style={{ flexWrap: "wrap", gap: "1rem" }}>
           <div>
             <h1 className="page-title">Entrenamientos</h1>
-            <p className="page-subtitle">Crea rutinas, gestiona cargas y registra tus entrenamientos.</p>
+            <p className="page-subtitle">Registra tus series y la app te dice qué toca subir el próximo día.</p>
           </div>
           <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+            {draft && (
+              <button className="btn btn-accent" onClick={() => setView("active_workout")}>
+                <Play size={16} /> Seguir entreno
+              </button>
+            )}
+            <button className="btn btn-outline" onClick={() => fileRef.current?.click()} title="Hoja de marcas en Markdown (peso×reps)">
+              <Upload size={16} /> Importar marcas
+            </button>
+            <input ref={fileRef} type="file" accept=".md,.txt,text/markdown,text/plain" hidden onChange={handleImportFile} />
             <button className="btn btn-outline" style={{ borderColor: "var(--color-primary)", color: "var(--color-primary)" }} onClick={handleGenerateAITraining}>
               ✨ Generar rutinas
             </button>
             <button className="btn btn-outline" onClick={() => setView("exercises")}>
               Gestionar Ejercicios
             </button>
-            <button className="btn btn-secondary" onClick={startFreeWorkout}>
+            <button className="btn btn-secondary" onClick={() => startWorkout()}>
               <Play size={16} /> Entreno Libre
             </button>
-            <button className="btn btn-primary" onClick={() => setView("create_routine")}>
+            <button className="btn btn-primary" onClick={() => openRoutineForm()}>
               <Plus size={16} /> Nueva Rutina
             </button>
           </div>
         </div>
       )}
 
-      {/* --- PANEL DE LISTAS (VISTA PRINCIPAL) --- */}
       {view === "list" && (
         <div style={{ display: "flex", flexDirection: "column", gap: "2.5rem" }}>
-          {/* Listado de Rutinas */}
+          {/* Rutinas */}
           <div>
             <h2 style={{ fontSize: "1.4rem", fontWeight: 700, marginBottom: "1.2rem", display: "flex", alignItems: "center", gap: "0.5rem" }}>
               <Dumbbell color="var(--color-primary)" />
-              Mis Rutinas de Fuerza
+              Mis rutinas
             </h2>
-            
+
             {routines.length === 0 ? (
               <div style={{ textAlign: "center", padding: "2.5rem", border: "1px dashed var(--border-color)", borderRadius: "var(--radius-md)" }}>
-                <p style={{ color: "var(--text-secondary)", marginBottom: "1rem" }}>No has creado ninguna rutina de entrenamiento aún.</p>
-                <button className="btn btn-outline" onClick={() => setView("create_routine")}>Crear mi primera rutina</button>
+                <p style={{ color: "var(--text-secondary)", marginBottom: "1rem" }}>No has creado ninguna rutina aún. Crea una o importa tu hoja de marcas.</p>
+                <button className="btn btn-outline" onClick={() => openRoutineForm()}>Crear mi primera rutina</button>
               </div>
             ) : (
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "1.5rem" }}>
@@ -335,27 +264,27 @@ export const Gym: React.FC = () => {
                     <div>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "0.5rem" }}>
                         <h3 style={{ fontSize: "1.15rem", fontWeight: 700 }}>{r.name}</h3>
-                        <button onClick={() => handleDeleteRoutine(r.id)} style={{ background: "none", border: "none", color: "var(--text-muted)", cursor: "pointer" }}>
-                          <Trash2 size={16} className="btn-danger-outline" style={{ border: "none", padding: 0 }} />
-                        </button>
+                        <div style={{ display: "flex" }}>
+                          <button className="icon-btn" title="Editar rutina" onClick={() => openRoutineForm(r)}><Pencil size={15} /></button>
+                          <button className="icon-btn" title="Eliminar rutina" onClick={() => handleDeleteRoutine(r.id)}><Trash2 size={15} /></button>
+                        </div>
                       </div>
-                      <p style={{ color: "var(--text-secondary)", fontSize: "0.85rem", marginBottom: "1rem" }}>{r.description || "Sin descripción"}</p>
-                      
-                      <div style={{ fontSize: "0.85rem", marginBottom: "1.5rem" }}>
-                        <strong style={{ color: "var(--text-muted)", display: "block", marginBottom: "0.4rem" }}>Ejercicios:</strong>
-                        <ul style={{ listStyle: "none", padding: 0, display: "flex", flexDirection: "column", gap: "0.25rem" }}>
-                          {r.routine_exercises.map((re) => (
-                            <li key={re.id} style={{ display: "flex", justifyContent: "space-between", color: "var(--text-primary)" }}>
-                              <span>• {re.exercise.name}</span>
-                              <span style={{ color: "var(--text-secondary)", fontWeight: 500 }}>{re.target_sets}x{re.target_reps}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
+                      {r.description && <p style={{ color: "var(--text-secondary)", fontSize: "0.85rem", marginBottom: "1rem" }}>{r.description}</p>}
+
+                      <ul style={{ listStyle: "none", padding: 0, display: "flex", flexDirection: "column", gap: "0.25rem", fontSize: "0.85rem", marginBottom: "1.5rem" }}>
+                        {r.routine_exercises.map((re) => (
+                          <li key={re.id} style={{ display: "flex", justifyContent: "space-between", gap: "0.5rem" }}>
+                            <span>• {re.exercise.name}</span>
+                            <span style={{ color: "var(--text-secondary)", fontWeight: 500, whiteSpace: "nowrap" }}>
+                              {re.target_sets}×{formatRange(re.target_reps_min, re.target_reps_max)}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
                     </div>
-                    
-                    <button className="btn btn-primary" style={{ width: "100%" }} onClick={() => startRoutineWorkout(r)}>
-                      <Play size={14} /> Registrar Entreno
+
+                    <button className="btn btn-primary" style={{ width: "100%" }} onClick={() => startWorkout(r)}>
+                      <Play size={14} /> Empezar entreno
                     </button>
                   </div>
                 ))}
@@ -363,11 +292,11 @@ export const Gym: React.FC = () => {
             )}
           </div>
 
-          {/* Historial de Entrenamientos */}
+          {/* Historial */}
           <div>
             <h2 style={{ fontSize: "1.4rem", fontWeight: 700, marginBottom: "1.2rem", display: "flex", alignItems: "center", gap: "0.5rem" }}>
               <Calendar color="var(--color-secondary)" />
-              Historial de Sesiones
+              Historial de sesiones
             </h2>
 
             {history.length === 0 ? (
@@ -377,14 +306,13 @@ export const Gym: React.FC = () => {
             ) : (
               <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
                 {history.map((h) => {
-                  // Agrupar sets por ejercicio para mostrarlos ordenados
-                  const groupedSets: Record<string, { exercise: Exercise; sets: WorkoutSet[] }> = {};
+                  // Agrupar series por ejercicio, en el orden en que se hicieron
+                  const grouped = new Map<string, { exercise: Exercise; sets: WorkoutSet[] }>();
                   h.workout_sets.forEach((set) => {
-                    if (!groupedSets[set.exercise.id]) {
-                      groupedSets[set.exercise.id] = { exercise: set.exercise, sets: [] };
-                    }
-                    groupedSets[set.exercise.id].sets.push(set);
+                    if (!grouped.has(set.exercise.id)) grouped.set(set.exercise.id, { exercise: set.exercise, sets: [] });
+                    grouped.get(set.exercise.id)!.sets.push(set);
                   });
+                  const notesByEx = new Map(h.exercise_notes.map((n) => [n.exercise_id, n.note]));
 
                   return (
                     <div key={h.id} className="glass-card">
@@ -392,7 +320,11 @@ export const Gym: React.FC = () => {
                         <div>
                           <h3 style={{ fontSize: "1.1rem", fontWeight: 700 }}>{h.name}</h3>
                           <span style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>
-                            {new Date(h.date).toLocaleDateString("es-ES", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}
+                            {h.date_is_estimated ? (
+                              <span className="badge badge-warning" title="La fecha real no se conoce; es aproximada">Fecha desconocida</span>
+                            ) : (
+                              new Date(h.date).toLocaleDateString("es-ES", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })
+                            )}
                           </span>
                         </div>
                         <button onClick={() => handleDeleteSession(h.id)} style={{ background: "none", border: "none", color: "var(--color-accent)", cursor: "pointer", fontSize: "0.85rem", fontWeight: 600 }}>
@@ -400,24 +332,16 @@ export const Gym: React.FC = () => {
                         </button>
                       </div>
 
-                      {h.notes && <p style={{ fontSize: "0.85rem", color: "var(--text-secondary)", marginBottom: "1rem", fontStyle: "italic" }}>Nota: {h.notes}</p>}
+                      {h.notes && <p style={{ fontSize: "0.85rem", color: "var(--text-secondary)", marginBottom: "1rem", fontStyle: "italic", whiteSpace: "pre-line" }}>{h.notes}</p>}
 
                       <div style={{ display: "flex", flexDirection: "column", gap: "0.8rem" }}>
-                        {Object.values(groupedSets).map(({ exercise, sets }) => (
+                        {[...grouped.values()].map(({ exercise, sets }) => (
                           <div key={exercise.id} style={{ display: "flex", flexDirection: "column", gap: "0.3rem" }}>
-                            <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
-                              <span style={{ fontWeight: 600 }}>{exercise.name}</span>
-                              <span className="badge badge-secondary" style={{ fontSize: "0.65rem", padding: "0.1rem 0.3rem" }}>
-                                {exercise.equipment_type}
-                              </span>
-                            </div>
-                            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", fontSize: "0.85rem", color: "var(--text-secondary)" }}>
-                              {sets.map((set) => (
-                                <span key={set.id} style={{ background: "rgba(255,255,255,0.03)", padding: "0.2rem 0.5rem", borderRadius: "4px", border: "1px solid var(--border-color)" }}>
-                                  S{set.set_number}: <strong style={{ color: "var(--text-primary)" }}>{set.weight} kg</strong> × {set.reps} {set.rpe ? `@RPE${set.rpe}` : ""}
-                                </span>
-                              ))}
-                            </div>
+                            <span style={{ fontWeight: 600 }}>{exercise.name}</span>
+                            <span className="set-chip" style={{ fontSize: "0.85rem", alignSelf: "flex-start" }}>{formatSets(sets)}</span>
+                            {notesByEx.get(exercise.id) && (
+                              <span style={{ fontSize: "0.8rem", color: "var(--text-muted)", fontStyle: "italic" }}>“{notesByEx.get(exercise.id)}”</span>
+                            )}
                           </div>
                         ))}
                       </div>
@@ -430,38 +354,25 @@ export const Gym: React.FC = () => {
         </div>
       )}
 
-      {/* --- CREAR PLANTILLA DE RUTINA --- */}
+      {/* --- CREAR / EDITAR RUTINA --- */}
       {view === "create_routine" && (
-        <div className="glass-card" style={{ maxWidth: "700px", margin: "0 auto" }}>
-          <h2 style={{ fontSize: "1.4rem", fontWeight: 700, marginBottom: "1.5rem" }}>Nueva Plantilla de Rutina</h2>
-          
+        <div className="glass-card" style={{ maxWidth: "760px", margin: "0 auto" }}>
+          <h2 style={{ fontSize: "1.4rem", fontWeight: 700, marginBottom: "1.5rem" }}>{editingRoutineId ? "Editar rutina" : "Nueva rutina"}</h2>
+
           <div className="form-group">
-            <label className="form-label">Nombre de la Rutina</label>
-            <input
-              type="text"
-              className="form-input"
-              value={newRoutineName}
-              onChange={(e) => setNewRoutineName(e.target.value)}
-              placeholder="ej. Rutina de Empuje (Push A)"
-            />
+            <label className="form-label">Nombre de la rutina</label>
+            <input type="text" className="form-input" value={newRoutineName} onChange={(e) => setNewRoutineName(e.target.value)} placeholder="ej. PUSH" />
           </div>
 
           <div className="form-group">
-            <label className="form-label">Descripción / Objetivo</label>
-            <textarea
-              className="form-textarea"
-              rows={2}
-              value={newRoutineDesc}
-              onChange={(e) => setNewRoutineDesc(e.target.value)}
-              placeholder="ej. Enfoque en pecho superior y deltoides lateral."
-            />
+            <label className="form-label">Descripción / objetivo</label>
+            <textarea className="form-textarea" rows={2} value={newRoutineDesc} onChange={(e) => setNewRoutineDesc(e.target.value)} placeholder="ej. Pecho, hombro y tríceps." />
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1.5rem", margin: "1.5rem 0" }}>
-            {/* Lista de Ejercicios Disponibles */}
+          <div className="routine-form-grid">
             <div>
-              <h3 style={{ fontSize: "1rem", fontWeight: 700, marginBottom: "0.8rem" }}>1. Selecciona Ejercicios</h3>
-              <div style={{ maxHeight: "300px", overflowY: "auto", border: "1px solid var(--border-color)", borderRadius: "var(--radius-sm)", padding: "0.5rem" }}>
+              <h3 style={{ fontSize: "1rem", fontWeight: 700, marginBottom: "0.8rem" }}>1. Elige ejercicios</h3>
+              <div style={{ maxHeight: "340px", overflowY: "auto", border: "1px solid var(--border-color)", borderRadius: "var(--radius-sm)", padding: "0.5rem" }}>
                 {exercises.map((ex) => (
                   <div key={ex.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "0.4rem 0.6rem", borderBottom: "1px solid rgba(255,255,255,0.03)" }}>
                     <div>
@@ -476,15 +387,14 @@ export const Gym: React.FC = () => {
               </div>
             </div>
 
-            {/* Ejercicios Agregados a la Rutina */}
             <div>
-              <h3 style={{ fontSize: "1rem", fontWeight: 700, marginBottom: "0.8rem" }}>2. Configura las Series</h3>
+              <h3 style={{ fontSize: "1rem", fontWeight: 700, marginBottom: "0.8rem" }}>2. Series y rango de reps</h3>
               {selectedExs.length === 0 ? (
                 <div style={{ height: "200px", display: "flex", alignItems: "center", justifyContent: "center", border: "1px dashed var(--border-color)", borderRadius: "var(--radius-sm)", color: "var(--text-muted)", fontSize: "0.85rem", textAlign: "center" }}>
-                  Añade ejercicios de la lista de la izquierda
+                  Añade ejercicios de la lista
                 </div>
               ) : (
-                <div style={{ display: "flex", flexDirection: "column", gap: "0.8rem", maxHeight: "300px", overflowY: "auto" }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: "0.8rem", maxHeight: "340px", overflowY: "auto" }}>
                   {selectedExs.map((se, idx) => {
                     const ex = exercises.find((e) => e.id === se.exercise_id);
                     if (!ex) return null;
@@ -496,36 +406,26 @@ export const Gym: React.FC = () => {
                             Quitar
                           </button>
                         </div>
-                        <div style={{ display: "flex", gap: "0.5rem" }}>
-                          <div style={{ flex: 1 }}>
-                            <label style={{ fontSize: "0.7rem", color: "var(--text-secondary)" }}>Series</label>
-                            <input
-                              type="number"
-                              className="form-input"
-                              style={{ padding: "0.3rem 0.5rem" }}
-                              value={se.target_sets}
-                              onChange={(e) => {
-                                const copy = [...selectedExs];
-                                copy[idx].target_sets = parseInt(e.target.value) || 1;
-                                setSelectedExs(copy);
-                              }}
-                            />
-                          </div>
-                          <div style={{ flex: 1 }}>
-                            <label style={{ fontSize: "0.7rem", color: "var(--text-secondary)" }}>Reps</label>
-                            <input
-                              type="number"
-                              className="form-input"
-                              style={{ padding: "0.3rem 0.5rem" }}
-                              value={se.target_reps}
-                              onChange={(e) => {
-                                const copy = [...selectedExs];
-                                copy[idx].target_reps = parseInt(e.target.value) || 1;
-                                setSelectedExs(copy);
-                              }}
-                            />
-                          </div>
+                        <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "0.4rem" }}>
+                          <label style={{ fontSize: "0.7rem", color: "var(--text-secondary)" }}>Series
+                            <input type="number" min={1} className="form-input" style={numInput} value={se.target_sets}
+                              onChange={(e) => updateTemplateExercise(idx, { target_sets: parseInt(e.target.value) || 1 })} />
+                          </label>
+                          <label style={{ fontSize: "0.7rem", color: "var(--text-secondary)" }}>Reps mín.
+                            <input type="number" min={1} className="form-input" style={numInput} value={se.target_reps_min}
+                              onChange={(e) => updateTemplateExercise(idx, { target_reps_min: parseInt(e.target.value) || 1 })} />
+                          </label>
+                          <label style={{ fontSize: "0.7rem", color: "var(--text-secondary)" }}>Reps máx.
+                            <input type="number" min={1} className="form-input" style={numInput} value={se.target_reps_max}
+                              onChange={(e) => updateTemplateExercise(idx, { target_reps_max: parseInt(e.target.value) || 1 })} />
+                          </label>
+                          <label style={{ fontSize: "0.7rem", color: "var(--text-secondary)" }} title="Cuánto subir al llegar al techo del rango. Vacío = según el equipamiento">Subir (kg)
+                            <input inputMode="decimal" className="form-input" style={numInput} placeholder="auto" value={se.weight_increment}
+                              onChange={(e) => updateTemplateExercise(idx, { weight_increment: e.target.value })} />
+                          </label>
                         </div>
+                        <input className="form-input" style={{ ...numInput, marginTop: "0.4rem", fontSize: "0.8rem" }} placeholder="Nota fija (asiento, agarre…)"
+                          value={se.notes} onChange={(e) => updateTemplateExercise(idx, { notes: e.target.value })} />
                       </div>
                     );
                   })}
@@ -536,177 +436,20 @@ export const Gym: React.FC = () => {
 
           <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.8rem", marginTop: "1.5rem" }}>
             <button className="btn btn-outline" onClick={() => setView("list")}>Cancelar</button>
-            <button className="btn btn-primary" onClick={handleSaveRoutine}>Guardar Plantilla</button>
+            <button className="btn btn-primary" onClick={handleSaveRoutine}>Guardar rutina</button>
           </div>
         </div>
       )}
 
-      {/* --- ENTRENAMIENTO ACTIVO (REGISTRAR SESIÓN REAL) --- */}
-      {view === "active_workout" && (
-        <div className="glass-card" style={{ maxWidth: "800px", margin: "0 auto" }}>
-          <h2 style={{ fontSize: "1.4rem", fontWeight: 700, marginBottom: "0.5rem", display: "flex", alignItems: "center", gap: "0.5rem" }}>
-            <CheckCircle2 color="var(--color-success)" />
-            Entrenamiento en Curso
-          </h2>
-          
-          <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: "1rem", marginBottom: "1.5rem" }}>
-            <div className="form-group">
-              <label className="form-label">Nombre del Entrenamiento</label>
-              <input
-                type="text"
-                className="form-input"
-                value={activeName}
-                onChange={(e) => setActiveName(e.target.value)}
-              />
-            </div>
-            <div className="form-group">
-              <label className="form-label">Notas rápidas</label>
-              <input
-                type="text"
-                className="form-input"
-                value={activeNotes}
-                onChange={(e) => setActiveNotes(e.target.value)}
-                placeholder="ej. Muy congestionado, buen entreno"
-              />
-            </div>
-          </div>
-
-          {/* Selector para agregar ejercicios al entreno */}
-          <div style={{ marginBottom: "1.5rem", borderBottom: "1px solid var(--border-color)", paddingBottom: "1rem" }}>
-            <label className="form-label" style={{ marginBottom: "0.5rem", display: "block" }}>Añadir Ejercicio al Entrenamiento</label>
-            <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", maxHeight: "100px", overflowY: "auto", padding: "0.2rem" }}>
-              {exercises.map((ex) => (
-                <button
-                  key={ex.id}
-                  className="btn btn-outline"
-                  style={{ padding: "0.3rem 0.6rem", fontSize: "0.8rem", borderRadius: "20px" }}
-                  onClick={() => addActiveSet(ex)}
-                >
-                  + {ex.name}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Listado de series activas agrupadas por ejercicio */}
-          {activeSets.length === 0 ? (
-            <div style={{ textAlign: "center", padding: "3rem", border: "1px dashed var(--border-color)", borderRadius: "var(--radius-sm)", color: "var(--text-secondary)", marginBottom: "2rem" }}>
-              Añade ejercicios arriba para empezar a registrar tus series y pesos levantados.
-            </div>
-          ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem", marginBottom: "2rem" }}>
-              {/* Agrupamos activeSets por ejercicio para visualizarlas limpiamente */}
-              {Array.from(new Set(activeSets.map(s => s.exercise_id))).map((exId) => {
-                const exName = activeSets.find(s => s.exercise_id === exId)?.exercise_name;
-                const exDetails = exercises.find(e => e.id === exId);
-
-                return (
-                  <div key={exId} className="glass-card" style={{ padding: "1rem", background: "rgba(255,255,255,0.01)" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.8rem", flexWrap: "wrap" }}>
-                      <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
-                        <h3 style={{ fontSize: "1rem", fontWeight: 700 }}>{exName}</h3>
-                        {exDetails && (
-                          <span className="badge badge-primary" style={{ fontSize: "0.6rem", padding: "0.1rem 0.3rem" }}>
-                            {exDetails.equipment_type}
-                          </span>
-                        )}
-                      </div>
-                      <button
-                        className="btn btn-outline"
-                        style={{ padding: "0.2rem 0.5rem", fontSize: "0.75rem" }}
-                        onClick={() => {
-                          const existingCount = activeSets.filter(s => s.exercise_id === exId).length;
-                          setActiveSets([
-                            ...activeSets,
-                            {
-                              exercise_id: exId,
-                              exercise_name: exName || "",
-                              set_number: existingCount + 1,
-                              weight: "",
-                              reps: "10",
-                              rpe: ""
-                            }
-                          ]);
-                        }}
-                      >
-                        + Serie
-                      </button>
-                    </div>
-
-                    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem" }}>
-                      <thead>
-                        <tr style={{ borderBottom: "1px solid var(--border-color)", textAlign: "left" }}>
-                          <th style={{ padding: "0.4rem", width: "15%" }}>Serie</th>
-                          <th style={{ padding: "0.4rem", width: "30%" }}>Peso (kg)</th>
-                          <th style={{ padding: "0.4rem", width: "30%" }}>Reps</th>
-                          <th style={{ padding: "0.4rem", width: "20%" }}>RPE (1-10)</th>
-                          <th style={{ padding: "0.4rem", width: "5%" }}></th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {activeSets.map((s, idx) => {
-                          if (s.exercise_id !== exId) return null;
-                          return (
-                            <tr key={idx} style={{ borderBottom: "1px solid rgba(255,255,255,0.02)" }}>
-                              <td style={{ padding: "0.4rem", fontWeight: 600 }}>Serie {s.set_number}</td>
-                              <td style={{ padding: "0.4rem" }}>
-                                <input
-                                  type="number"
-                                  className="form-input"
-                                  style={{ padding: "0.3rem", width: "90%" }}
-                                  placeholder="0.0"
-                                  value={s.weight}
-                                  onChange={(e) => updateActiveSet(idx, "weight", e.target.value)}
-                                />
-                              </td>
-                              <td style={{ padding: "0.4rem" }}>
-                                <input
-                                  type="number"
-                                  className="form-input"
-                                  style={{ padding: "0.3rem", width: "90%" }}
-                                  placeholder="10"
-                                  value={s.reps}
-                                  onChange={(e) => updateActiveSet(idx, "reps", e.target.value)}
-                                />
-                              </td>
-                              <td style={{ padding: "0.4rem" }}>
-                                <input
-                                  type="number"
-                                  className="form-input"
-                                  style={{ padding: "0.3rem", width: "90%" }}
-                                  placeholder="8"
-                                  min={1}
-                                  max={10}
-                                  value={s.rpe}
-                                  onChange={(e) => updateActiveSet(idx, "rpe", e.target.value)}
-                                />
-                              </td>
-                              <td style={{ padding: "0.4rem" }}>
-                                <button
-                                  onClick={() => removeActiveSet(idx)}
-                                  style={{ background: "none", border: "none", color: "var(--color-accent)", cursor: "pointer" }}
-                                >
-                                  ×
-                                </button>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.8rem" }}>
-            <button className="btn btn-outline" onClick={() => setView("list")}>Descartar</button>
-            <button className="btn btn-primary" onClick={handleSaveWorkoutSession}>
-              Finalizar y Guardar
-            </button>
-          </div>
-        </div>
+      {/* --- ENTRENO EN CURSO --- */}
+      {view === "active_workout" && draft && (
+        <ActiveWorkout
+          key={draft.started_at}
+          initial={draft}
+          exercises={exercises}
+          onSaved={() => closeWorkout(true)}
+          onDiscard={() => closeWorkout(false)}
+        />
       )}
 
       {/* --- GESTIÓN DE EJERCICIOS --- */}

@@ -61,7 +61,10 @@ Pendiente: borrar la BD de la historia de git, límite de intentos de login, Rea
 5. Primeros tests (pytest + TestClient) que cubran todo lo anterior.
 6. React Router (una URL por pantalla) y TanStack Query para sacar la lógica de las páginas.
 
-### Fase 1 · Registro de entrenos real (1-2 semanas)
+### Fase 1 · Registro de entrenos real · ✅ hecho en el PR de Fase 1 salvo lo marcado como pendiente
+Hecho: rango de reps por ejercicio de rutina (y editar rutinas), dropsets, peso por lado, medias repes, RPE decimal, "al fallo", notas por ejercicio y por sesión, pantalla de entreno con "la vez pasada" y sugerencia, borrador que sobrevive a recargar la página, doble progresión automática, importación de hojas de marcas (script, endpoint y botón) con fechas marcadas como desconocidas, 14 tests nuevos.
+Pendiente: temporizador de descanso, editar una sesión ya guardada, peso base de máquinas (p. ej. los 47,6 kg de la hack) para calcular la carga total.
+
 1. Modelo de **programa**: rotación PUSH / PULL / LEGS / UPPER con ejercicios, series y **rango de reps objetivo**.
 2. Series con **tipo** (normal, dropset, al fallo), **peso por lado**, reps decimales (media repe), RPE y notas por ejercicio y por sesión.
 3. Pantalla de entreno en vivo pensada para el móvil: carga la última sesión de ese día como referencia ("la vez pasada: 36×14 / 36×12"), temporizador de descanso.

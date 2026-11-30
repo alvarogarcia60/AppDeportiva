@@ -27,14 +27,20 @@ Comprobaciones: `npm run build` (incluye `tsc`) y `npm run lint` en frontend; `p
 ## Estructura
 - `backend/app/api/`: routers (`auth`, `workout`, `nutrition`, `stats`, `profile`), prefijo `/api/v1`.
 - `backend/app/models/models.py`: todos los modelos SQLAlchemy. Cualquier cambio de modelo necesita una migración Alembic (`alembic revision --autogenerate -m "..."`).
-- `backend/app/services/`: lógica de negocio (`nutrition_calculator`, `diet_generator`, `routine_generator`).
+- `backend/app/services/`: lógica de negocio (`nutrition_calculator`, `diet_generator`, `routine_generator`, `progression`, `marks_import`).
+- `backend/app/services/progression.py`: doble progresión. `suggest()` es lógica pura (sin BD); `GET /workouts/routines/{id}/next` devuelve "la vez pasada" y lo que toca hoy por ejercicio.
+- `backend/app/services/marks_import.py` + `backend/import_marcas.py`: importan hojas de marcas en Markdown (`peso×reps`, `/lado`, `+ peso×reps` = dropset). También `POST /workouts/import-marks` y el botón "Importar marcas". Las hojas tienen datos personales: nunca al repo.
 - `backend/app/services/catalog.py`: **único** catálogo común de alimentos (en crudo) y ejercicios; `seed_catalog` es idempotente. Alimentos y ejercicios con `owner_id` son privados de ese usuario; usa `visible_foods` / `visible_exercises` para consultarlos.
 - `backend/tests/`: tests con pytest (BD temporal).
 - `frontend/src/pages/`: una página por pestaña (Dashboard, Gym, Nutrition, Profile, Auth). `frontend/src/services/api.ts` es el cliente HTTP.
+- `frontend/src/components/workout/`: entreno en curso (`ActiveWorkout`) y su borrador en `localStorage` (`workoutDraft.ts`). Tipos en `src/types/workout.ts`, formato de series en `src/utils/sets.ts`.
 
 ## Convenciones
 - Pesos de alimentos siempre **en crudo** y en gramos; macros por 100 g.
-- Pesos en kg; series como `peso × reps`, con soporte de dropsets.
+- Pesos en kg; series como `peso × reps`. Cada serie tiene `set_number` y `drop_index` (0 = serie principal, 1+ = bajadas del dropset), `per_side` (peso por lado), reps decimales de media en media (`None` = no anotadas).
+- Rutinas con rango de reps (`target_reps_min`/`target_reps_max`) e incremento de peso opcional. Subir peso solo cuando todas las series objetivo llegan al techo; si no, mismo peso e igualar o superar reps.
+- Sesiones con fecha desconocida: `date_is_estimated = True` (la fecha solo sirve para ordenar).
+- Todo es por usuario (`user_id`/`owner_id`): la app se usará con más usuarios más adelante.
 - SQLite con `PRAGMA foreign_keys=ON` (ver `core/database.py`). Las migraciones usan `render_as_batch`.
 - Nunca borrar datos que el usuario ha apuntado a mano (diario, rutinas propias) desde un generador.
 - El repositorio es **público**: no subir datos personales, `.env` ni bases de datos con datos reales.

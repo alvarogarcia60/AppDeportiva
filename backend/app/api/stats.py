@@ -67,6 +67,9 @@ def get_dashboard_data(db: Session = Depends(get_db), current_user: User = Depen
         exercise_meta: Dict[str, Exercise] = {}
         
         for s in sets:
+            # Solo series principales con reps anotadas (las bajadas de dropset no cuentan)
+            if s.drop_index or s.reps is None:
+                continue
             session_date = s.workout_session.date.strftime("%Y-%m-%d")
             ex_id = s.exercise_id
             

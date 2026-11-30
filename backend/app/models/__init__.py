@@ -9,6 +9,7 @@ from app.models.models import (
     RoutineExercise,
     WorkoutSession,
     WorkoutSet,
+    WorkoutExerciseNote,
     DailyLog,
     Meal,
     FoodCategory,
