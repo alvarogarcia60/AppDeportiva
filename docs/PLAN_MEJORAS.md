@@ -12,26 +12,51 @@
 ### Qué funciona (probado)
 Registro, login, guardar perfil, registrar peso, calcular macros, crear la plantilla por defecto y generar la semana responden bien.
 
-### Problemas encontrados
-| # | Problema | Impacto |
+### Problemas encontrados (revisión completa de `main`)
+Todo lo marcado con ✅ se ha reproducido con pruebas contra la API.
+
+**Críticos (datos y seguridad)**
+| # | Problema | Dónde |
 |---|---|---|
-| 1 | **Macros por porcentaje de calorías.** Con un perfil de 62 kg y "alta proteína" sale 220 g P / 165 g HC / 73 g G, cuando el objetivo real que se usa es ~150 g P / ~280 g HC / ~40 g G. La proteína y la grasa deberían ir en **g/kg** y los hidratos rellenar el resto. | Alto: la app recomienda una dieta que no se seguiría |
-| 2 | **El generador de dietas es aleatorio por categoría** ("una proteína + un hidrato + una grasa" por comida). No sabe de restricciones (p. ej. sin pescado), gustos, platos reales, salsa/verdura, ni de que las cenas sean intercambiables. Solo genera de lunes a viernes. | Alto: es el núcleo de "dietas variadas" |
-| 3 | **El registro de entreno no recoge cómo se entrena de verdad**: no hay dropsets, peso "por lado", medias repeticiones, rango objetivo de reps (p. ej. 2×10-15), notas por ejercicio ni sugerencia de progresión. | Alto para el uso diario |
-| 4 | Sin seguimiento de **cintura/medidas, pasos, cardio, energía y hambre**, y sin medias semanales de peso. | Medio-alto: son los datos para ajustar la dieta |
-| 5 | El generador de rutinas falla si no se ha ejecutado `seed_workouts.py` ("Not enough exercises"). La semana generada sale vacía si no hay alimentos con categoría. | Medio |
-| 6 | Sin roles admin/usuario aunque el documento del proyecto lo pide. | Medio (no urge para uso personal) |
-| 7 | Calidad técnica: sin tests, URL de la API fija a `127.0.0.1:8000` en dos sitios, `SECRET_KEY` por defecto en el código, `fittrack.db` subido al repo **público**, todo el estado en componentes de 800 líneas, navegación sin rutas (no hay URL por pantalla), sin diseño móvil. | Medio |
+| C1 | ✅ `backend/fittrack.db` está subido a un repo **público** con 5 cuentas (una con email real) y sus hashes de contraseña. Hay que quitarlo del repo y de la historia de git, y cambiar esa contraseña si se usa en otro sitio. | `backend/fittrack.db` |
+| C2 | ✅ **"Generar semana" borra el diario de esos días** con lo que hubieras apuntado a mano (comidas y alimentos), sin avisar. | `services/diet_generator.py` |
+| C3 | ✅ SQLite no tiene activadas las claves foráneas: se guardan series con ejercicios que no existen y, desde ese momento, **el historial y el dashboard dan error 500 para ese usuario**. Los `ON DELETE CASCADE` tampoco funcionan: al regenerar plantillas quedan filas huérfanas (15 → 30 → 45…). | `core/database.py` |
+| C4 | `SECRET_KEY` por defecto escrita en el código; tokens de 7 días sin forma de revocarlos; registro acepta contraseñas de 1 carácter; sin límite de intentos de login. | `core/config.py`, `api/auth.py` |
+| C5 | ✅ Cualquier usuario puede crear alimentos y ejercicios **globales** (visibles para todos), incluso con calorías negativas, y puede usar en sus sesiones rutinas de otro usuario. | `api/nutrition.py`, `api/workout.py` |
+
+**Funcionales**
+| # | Problema | Dónde |
+|---|---|---|
+| F1 | ✅ Macros por % de calorías: con 62 kg y "alta proteína" salen 220 g P / 165 g HC / 73 g G, frente al objetivo real ~150 / 280 / 40. No hay forma de fijar objetivos a mano. | `services/nutrition_calculator.py` |
+| F2 | ✅ **Dos catálogos de alimentos incompatibles**: el que se siembra solo al abrir Nutrición ("Proteína Magra", "Fuentes de Carbohidratos", alimentos *cocidos*, salmón, aguacate) y `seed.py` ("Proteínas", "Carbohidratos", merluza). Las plantillas buscan unos nombres u otros; si coincide el catálogo equivocado, **la semana generada sale vacía**. La BD actual tiene las 9 categorías mezcladas. | `api/nutrition.py`, `seed.py` |
+| F3 | ✅ **Dos catálogos de ejercicios incompatibles**: el automático usa "Bíceps"/"Tríceps" y no tiene "Core"; el generador de rutinas pide "Brazos" y "Core" → **error 500** al pulsar "Generar plan" (pasa con la BD actual). | `api/workout.py`, `seed_workouts.py`, `services/routine_generator.py` |
+| F4 | El generador de rutinas con 1-2 días genera 0 o 3 rutinas, con 5 días genera 6; borra tus rutinas sin preguntar. El botón dice "con IA" pero es aleatorio. | `services/routine_generator.py` |
+| F5 | Generador de dietas aleatorio por categoría, sin restricciones (pescado, aguacate), sin platos, sin verdura ni salsa, solo lunes a viernes. El plan semanal solo muestra 5 días. | `services/diet_generator.py` |
+| F6 | ✅ Series: las reps son enteros (no admite 7,5), sin dropsets, sin peso por lado, sin rango objetivo (solo un número), sin notas por ejercicio. Un entreno en curso se pierde si recargas la página. | `models.py`, `pages/Gym.tsx` |
+| F7 | Sin cintura/medidas, pasos, cardio, energía, hambre ni media semanal de peso. | modelos |
+| F8 | Fechas en UTC en el frontend (`toISOString`): entre las 00:00 y la 01:00/02:00 en España "hoy" es ayer. Las peticiones GET del diario y del plan semanal **crean** registros (efectos secundarios en lecturas). | `pages/*.tsx`, `api/nutrition.py` |
+
+**Calidad y diseño**
+| # | Problema |
+|---|---|
+| Q1 | Sin tests. Páginas de 300-800 líneas con todo el estado dentro y ~330 estilos en línea; `alert()`/`confirm()` para avisos. |
+| Q2 | Sin rutas (no hay URL por pantalla, el botón atrás no funciona) y el cierre de sesión por 401 redirige a `/auth`, que no existe. |
+| Q3 | URL de la API escrita en dos sitios (`api.ts` y `Auth.tsx`). |
+| Q4 | En el móvil el menú lateral se apila encima del contenido (no hay navegación inferior). Números sin formatear ("2199.6 kcal", "73.3g"). El escritorio sí se ve bien: tema oscuro cuidado y coherente. |
+| Q5 | Restos de la plantilla de Vite: `App.css` y las imágenes de `assets/` no se usan, el título de la pestaña es "frontend" y `lang="en"`. |
+| Q6 | La BD está en `alembic_version = be4c7e4d6be4` pero las migraciones van bien desde cero (comprobado); los seeds no se integran en el arranque. |
 
 Arreglado ya en esta rama (cambios triviales): `.gitignore`, quitar `__pycache__` del repo, añadir `pydantic-settings` a `requirements.txt` (sin él el backend no arranca en un entorno limpio), `package-lock.json` desincronizado (`npm ci` fallaba) y un código HTTP mal escrito (`244`) en `api.ts`.
 
 ## 2. Plan priorizado
 
-### Fase 0 · Cimientos (½-1 semana)
-1. Variables de entorno para la URL de la API (`VITE_API_URL`) y `SECRET_KEY` en `.env`.
-2. Sacar `fittrack.db` del repo y crear la BD desde migraciones + seeds idempotentes que se lanzan solos al arrancar.
-3. Primeros tests de backend (pytest + TestClient) para auth, macros y generador de dietas.
-4. React Router (una URL por pantalla) y un cliente de datos (TanStack Query) para quitar lógica de las páginas.
+### Fase 0 · Seguridad y cimientos (½-1 semana) · empezar por aquí
+1. **C1**: quitar `fittrack.db` del repo y de la historia; cambiar la contraseña expuesta si se reutiliza.
+2. **C2-C3**: no borrar diarios con datos al generar (preguntar o solo rellenar días vacíos); activar `PRAGMA foreign_keys=ON` y validar ids en la API.
+3. **C4-C5**: `SECRET_KEY` y URL de la API en `.env` (`VITE_API_URL`), contraseña mínima, alimentos/ejercicios propios por usuario (`owner_id`) además del catálogo común, validación de valores (sin negativos).
+4. **F2-F3**: un único catálogo de alimentos (en crudo) y de ejercicios, con seeds idempotentes que se ejecutan al arrancar.
+5. Primeros tests (pytest + TestClient) que cubran todo lo anterior.
+6. React Router (una URL por pantalla) y TanStack Query para sacar la lógica de las páginas.
 
 ### Fase 1 · Registro de entrenos real (1-2 semanas)
 1. Modelo de **programa**: rotación PUSH / PULL / LEGS / UPPER con ejercicios, series y **rango de reps objetivo**.
