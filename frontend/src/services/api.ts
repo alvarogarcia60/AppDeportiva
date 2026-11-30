@@ -50,7 +50,7 @@ export const api = {
       throw new Error("No autorizado");
     }
 
-    if (response.status === 244 || response.status === 204) {
+    if (response.status === 204) {
       return null as any;
     }
 
