@@ -14,79 +14,32 @@ from app.schemas.nutrition import (
     FoodSwapRequest, FoodSwapResponse
 )
 from app.api.deps import get_current_user
+from app.services.catalog import visible_foods, PROTEIN, CARBS, FATS, PRIMARY_MACRO
 
 router = APIRouter(prefix="/nutrition", tags=["nutrition"])
-
-# --- SEEDING POR DEFECTO ---
-
-DEFAULT_CATEGORIES = [
-    {"name": "Fuentes de Carbohidratos", "description": "Arroz, pasta, patatas, avena, pan, etc."},
-    {"name": "Proteína Magra", "description": "Pollo, pavo, ternera magra, pescados blancos, claras, etc."},
-    {"name": "Grasas Saludables", "description": "Aceite de oliva, aguacate, frutos secos, yema, etc."},
-    {"name": "Lácteos y Derivados", "description": "Leche, yogur, queso, huevos enteros, etc."},
-    {"name": "Frutas y Verduras", "description": "Manzanas, plátanos, brócoli, espinacas, etc."}
-]
-
-DEFAULT_FOODS = [
-    {"name": "Arroz Blanco (Cocido)", "category_name": "Fuentes de Carbohidratos", "calories_per_100g": 130.0, "protein_per_100g": 2.7, "carbs_per_100g": 28.0, "fat_per_100g": 0.3},
-    {"name": "Patata Cocida", "category_name": "Fuentes de Carbohidratos", "calories_per_100g": 87.0, "protein_per_100g": 1.9, "carbs_per_100g": 20.0, "fat_per_100g": 0.1},
-    {"name": "Avena (Cruda)", "category_name": "Fuentes de Carbohidratos", "calories_per_100g": 389.0, "protein_per_100g": 16.9, "carbs_per_100g": 66.0, "fat_per_100g": 6.9},
-    {"name": "Pechuga de Pollo (Cocida)", "category_name": "Proteína Magra", "calories_per_100g": 165.0, "protein_per_100g": 31.0, "carbs_per_100g": 0.0, "fat_per_100g": 3.6},
-    {"name": "Lomo de Ternera", "category_name": "Proteína Magra", "calories_per_100g": 250.0, "protein_per_100g": 26.0, "carbs_per_100g": 0.0, "fat_per_100g": 15.0},
-    {"name": "Salmón (Cocido)", "category_name": "Proteína Magra", "calories_per_100g": 208.0, "protein_per_100g": 20.0, "carbs_per_100g": 0.0, "fat_per_100g": 13.0},
-    {"name": "Aceite de Oliva", "category_name": "Grasas Saludables", "calories_per_100g": 884.0, "protein_per_100g": 0.0, "carbs_per_100g": 0.0, "fat_per_100g": 100.0},
-    {"name": "Aguacate", "category_name": "Grasas Saludables", "calories_per_100g": 160.0, "protein_per_100g": 2.0, "carbs_per_100g": 9.0, "fat_per_100g": 15.0},
-    {"name": "Huevo Entero (Cocido)", "category_name": "Lácteos y Derivados", "calories_per_100g": 155.0, "protein_per_100g": 13.0, "carbs_per_100g": 1.1, "fat_per_100g": 11.0},
-    {"name": "Plátano", "category_name": "Frutas y Verduras", "calories_per_100g": 89.0, "protein_per_100g": 1.1, "carbs_per_100g": 23.0, "fat_per_100g": 0.3},
-    {"name": "Manzana", "category_name": "Frutas y Verduras", "calories_per_100g": 52.0, "protein_per_100g": 0.3, "carbs_per_100g": 14.0, "fat_per_100g": 0.2}
-]
-
-def seed_nutrition_if_empty(db: Session):
-    if db.query(FoodCategory).count() == 0:
-        # Agregar categorías
-        category_map = {}
-        for cat in DEFAULT_CATEGORIES:
-            db_cat = FoodCategory(**cat)
-            db.add(db_cat)
-            db.commit()
-            db.refresh(db_cat)
-            category_map[db_cat.name] = db_cat.id
-        
-        # Agregar alimentos
-        for f in DEFAULT_FOODS:
-            cat_id = category_map.get(f["category_name"])
-            db_food = Food(
-                category_id=cat_id,
-                name=f["name"],
-                calories_per_100g=f["calories_per_100g"],
-                protein_per_100g=f["protein_per_100g"],
-                carbs_per_100g=f["carbs_per_100g"],
-                fat_per_100g=f["fat_per_100g"]
-            )
-            db.add(db_food)
-        db.commit()
 
 # --- CATEGORÍAS DE ALIMENTOS ---
 
 @router.get("/food-categories", response_model=List[FoodCategoryResponse])
 def get_food_categories(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    seed_nutrition_if_empty(db)
     return db.query(FoodCategory).order_by(FoodCategory.name).all()
 
 # --- ALIMENTOS ---
 
 @router.get("/foods", response_model=List[FoodResponse])
 def get_foods(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    seed_nutrition_if_empty(db)
-    return db.query(Food).order_by(Food.name).all()
+    return visible_foods(db, current_user.id).order_by(Food.name).all()
 
 @router.post("/foods", response_model=FoodResponse, status_code=status.HTTP_201_CREATED)
 def create_food(food_in: FoodCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    existing = db.query(Food).filter(Food.name == food_in.name).first()
+    existing = visible_foods(db, current_user.id).filter(Food.name.ilike(food_in.name.strip())).first()
     if existing:
         raise HTTPException(status_code=400, detail="Ya existe un alimento con ese nombre")
-    
-    db_food = Food(**food_in.model_dump())
+    if food_in.category_id and not db.query(FoodCategory).filter(FoodCategory.id == food_in.category_id).first():
+        raise HTTPException(status_code=400, detail="Categoría no encontrada")
+
+    # Los alimentos creados por un usuario son solo suyos
+    db_food = Food(**food_in.model_dump(), owner_id=current_user.id)
     db.add(db_food)
     db.commit()
     db.refresh(db_food)
@@ -161,7 +114,7 @@ def add_item_to_meal(meal_id: str, item_in: MealItemCreate, db: Session = Depend
         raise HTTPException(status_code=403, detail="No tienes permiso para modificar esta comida")
         
     # Obtener el alimento para calcular sus macros
-    db_food = db.query(Food).filter(Food.id == item_in.food_id).first()
+    db_food = visible_foods(db, current_user.id).filter(Food.id == item_in.food_id).first()
     if not db_food:
         raise HTTPException(status_code=404, detail="Alimento no encontrado")
     
@@ -205,8 +158,9 @@ def remove_item_from_meal(item_id: str, db: Session = Depends(get_db), current_u
 
 @router.post("/swap-food", response_model=FoodSwapResponse)
 def calculate_food_swap(request: FoodSwapRequest, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    food_a = db.query(Food).filter(Food.id == request.original_food_id).first()
-    food_b = db.query(Food).filter(Food.id == request.target_food_id).first()
+    foods = visible_foods(db, current_user.id)
+    food_a = foods.filter(Food.id == request.original_food_id).first()
+    food_b = visible_foods(db, current_user.id).filter(Food.id == request.target_food_id).first()
     
     if not food_a or not food_b:
         raise HTTPException(status_code=404, detail="Uno de los alimentos especificados no fue encontrado")
@@ -265,6 +219,18 @@ from app.models.models import DietTemplate, MealSlot
 from app.schemas.nutrition import DietTemplateResponse, DietTemplateCreate
 from app.services.diet_generator import DietGenerator
 
+
+def _delete_templates(db: Session, user_id: str) -> None:
+    # Borrado vía ORM para que también se borren sus franjas (MealSlot)
+    for t in db.query(DietTemplate).filter(DietTemplate.user_id == user_id).all():
+        db.delete(t)
+    db.commit()
+
+
+def _macro_categories(db: Session):
+    by_name = {c.name: c for c in db.query(FoodCategory).filter(FoodCategory.name.in_([PROTEIN, CARBS, FATS])).all()}
+    return by_name.get(PROTEIN), by_name.get(CARBS), by_name.get(FATS)
+
 @router.get("/templates", response_model=DietTemplateResponse)
 def get_active_template(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     template = db.query(DietTemplate).filter(DietTemplate.user_id == current_user.id).order_by(DietTemplate.created_at.desc()).first()
@@ -274,9 +240,7 @@ def get_active_template(db: Session = Depends(get_db), current_user: User = Depe
 
 @router.post("/templates/default", response_model=DietTemplateResponse)
 def create_default_template(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    # Delete old ones or just create a new one
-    db.query(DietTemplate).filter(DietTemplate.user_id == current_user.id).delete()
-    db.commit()
+    _delete_templates(db, current_user.id)
 
     template = DietTemplate(user_id=current_user.id, name="Plantilla de Lunes a Viernes")
     db.add(template)
@@ -290,9 +254,7 @@ def create_default_template(db: Session = Depends(get_db), current_user: User = 
         {"name": "Cena", "prot_pct": 0.35, "carb_pct": 0.30, "fat_pct": 0.35}
     ]
 
-    prot_cat = db.query(FoodCategory).filter(FoodCategory.name == "Proteínas").first()
-    carb_cat = db.query(FoodCategory).filter(FoodCategory.name == "Carbohidratos").first()
-    fat_cat = db.query(FoodCategory).filter(FoodCategory.name == "Grasas").first()
+    prot_cat, carb_cat, fat_cat = _macro_categories(db)
 
     for day in days:
         for meal in meals:
@@ -348,7 +310,7 @@ def shuffle_meal_item(item_id: str, db: Session = Depends(get_db), current_user:
 
     # Get random food from same category
     import random
-    available_foods = db.query(Food).filter(
+    available_foods = visible_foods(db, current_user.id).filter(
         Food.category_id == original_food.category_id,
         Food.id != original_food.id
     ).all()
@@ -360,13 +322,7 @@ def shuffle_meal_item(item_id: str, db: Session = Depends(get_db), current_user:
 
     # We need to maintain the same primary macro. But how do we know the primary macro?
     # Simple heuristic: we replace by matching calories or finding the biggest macro.
-    primary_macro = "calories"
-    if original_food.category.name == "Proteínas":
-        primary_macro = "protein"
-    elif original_food.category.name == "Carbohidratos":
-        primary_macro = "carbs"
-    elif original_food.category.name == "Grasas":
-        primary_macro = "fat"
+    primary_macro = PRIMARY_MACRO.get(original_food.category.name, "calories")
 
     # Use existing swap logic
     swap_req = FoodSwapRequest(
@@ -436,9 +392,8 @@ def generate_template_by_meals(num_meals: int, db: Session = Depends(get_db), cu
     if num_meals < 2 or num_meals > 5:
         raise HTTPException(status_code=400, detail="El número de comidas debe estar entre 2 y 5")
         
-    db.query(DietTemplate).filter(DietTemplate.user_id == current_user.id).delete()
-    db.commit()
-    
+    _delete_templates(db, current_user.id)
+
     template = DietTemplate(user_id=current_user.id, name=f"Plantilla de {num_meals} comidas")
     db.add(template)
     db.commit()
@@ -473,9 +428,7 @@ def generate_template_by_meals(num_meals: int, db: Session = Depends(get_db), cu
             {"name": "Cena", "prot_pct": 0.20, "carb_pct": 0.20, "fat_pct": 0.20}
         ]
         
-    prot_cat = db.query(FoodCategory).filter(FoodCategory.name.in_(["Proteínas", "Proteína Magra"])).first()
-    carb_cat = db.query(FoodCategory).filter(FoodCategory.name.in_(["Carbohidratos", "Fuentes de Carbohidratos"])).first()
-    fat_cat = db.query(FoodCategory).filter(FoodCategory.name.in_(["Grasas", "Grasas Saludables"])).first()
+    prot_cat, carb_cat, fat_cat = _macro_categories(db)
     
     for day in days:
         for meal in meals:

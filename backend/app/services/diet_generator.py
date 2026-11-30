@@ -4,6 +4,7 @@ from typing import List, Dict, Any, Optional
 from sqlalchemy.orm import Session
 from sqlalchemy import select
 
+from app.services.catalog import visible_foods
 from app.models.models import (
     User, DailyMacroTarget, DietTemplate, MealSlot, Food, FoodCategory, 
     DailyLog, Meal, MealItem
@@ -44,7 +45,7 @@ class DietGenerator:
     def get_foods_by_category(self, category_id: str) -> List[Food]:
         if not category_id:
             return []
-        return self.session.query(Food).filter(Food.category_id == category_id).all()
+        return visible_foods(self.session, self.user_id).filter(Food.category_id == category_id).all()
 
     def generate_week(self, start_date: date):
         template = self.get_active_template()
@@ -60,6 +61,8 @@ class DietGenerator:
         days_map = {0: "Lunes", 1: "Martes", 2: "Miércoles", 3: "Jueves", 4: "Viernes", 5: "Sábado", 6: "Domingo"}
 
         alimentos_usados_ayer = set()
+        generated_days = []
+        skipped_days = []
 
         # Iterate from Monday to Friday
         for i in range(5):
@@ -72,12 +75,16 @@ class DietGenerator:
             if not slots_for_day:
                 continue
 
-            # Ensure DailyLog doesn't exist already to avoid duplicates? Or maybe overwrite?
-            # Let's delete existing daily log for the day if generated
+            # Nunca borrar lo que el usuario ya ha apuntado: si el día tiene alimentos,
+            # se deja como está. Si existe pero está vacío, se sustituye.
             existing_log = self.session.query(DailyLog).filter(DailyLog.user_id == self.user_id, DailyLog.date == current_date).first()
             if existing_log:
+                if any(meal.meal_items for meal in existing_log.meals):
+                    skipped_days.append(current_date.isoformat())
+                    continue
                 self.session.delete(existing_log)
-                self.session.commit()
+                self.session.flush()
+            generated_days.append(current_date.isoformat())
 
             # Create DailyLog
             daily_log = DailyLog(user_id=self.user_id, date=current_date)
@@ -142,7 +149,15 @@ class DietGenerator:
             alimentos_usados_ayer = alimentos_usados_hoy
 
         self.session.commit()
-        return {"status": "success", "message": "Week generated successfully"}
+        message = f"Semana generada: {len(generated_days)} días."
+        if skipped_days:
+            message += f" No se han tocado {len(skipped_days)} días que ya tenían comidas apuntadas."
+        return {
+            "status": "success",
+            "message": message,
+            "generated_days": generated_days,
+            "skipped_days": skipped_days,
+        }
 
     def _select_food(self, category_id, foods_cache, alimentos_usados_ayer) -> Optional[Food]:
         if not category_id:
@@ -163,7 +178,13 @@ class DietGenerator:
             
         return random.choice(filtered_foods)
 
+    # Por debajo de esta cantidad no se añade el alimento (evita "0 g de almendras")
+    MIN_QUANTITY_G = 5
+
     def _add_meal_item(self, meal_id: str, food: Food, quantity: float):
+        if quantity < self.MIN_QUANTITY_G:
+            return
+        quantity = round(quantity)
         cal = (food.calories_per_100g / 100) * quantity
         pro = (food.protein_per_100g / 100) * quantity
         car = (food.carbs_per_100g / 100) * quantity

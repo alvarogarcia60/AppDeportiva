@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import List, Optional
 from datetime import date, time
 
@@ -19,11 +19,11 @@ class FoodCategoryResponse(FoodCategoryBase):
 # Alimentos
 class FoodBase(BaseModel):
     category_id: Optional[str] = None
-    name: str
-    calories_per_100g: float
-    protein_per_100g: float
-    carbs_per_100g: float
-    fat_per_100g: float
+    name: str = Field(min_length=1, max_length=255)
+    calories_per_100g: float = Field(ge=0, le=900)
+    protein_per_100g: float = Field(ge=0, le=100)
+    carbs_per_100g: float = Field(ge=0, le=100)
+    fat_per_100g: float = Field(ge=0, le=100)
     serving_unit: str = "g"
 
 class FoodCreate(FoodBase):
@@ -31,6 +31,7 @@ class FoodCreate(FoodBase):
 
 class FoodResponse(FoodBase):
     id: str
+    owner_id: Optional[str] = None  # None = catálogo común
     category: Optional[FoodCategoryResponse] = None
 
     class Config:
@@ -39,7 +40,7 @@ class FoodResponse(FoodBase):
 # Items de Comida (Plato real)
 class MealItemBase(BaseModel):
     food_id: str
-    quantity: float  # g o unidades
+    quantity: float = Field(gt=0, le=5000)  # g o ml, en crudo
 
 class MealItemCreate(MealItemBase):
     pass
@@ -88,10 +89,10 @@ class DailyLogResponse(DailyLogBase):
 
 # Metas Nutricionales
 class DailyMacroTargetBase(BaseModel):
-    calories: float
-    protein: float
-    carbs: float
-    fat: float
+    calories: float = Field(gt=0, le=10000)
+    protein: float = Field(ge=0, le=1000)
+    carbs: float = Field(ge=0, le=2000)
+    fat: float = Field(ge=0, le=1000)
     start_date: date
 
 class DailyMacroTargetCreate(DailyMacroTargetBase):
@@ -106,7 +107,7 @@ class DailyMacroTargetResponse(DailyMacroTargetBase):
 # Sustitución de Alimentos (Smart Diet Rotation)
 class FoodSwapRequest(BaseModel):
     original_food_id: str
-    original_quantity: float
+    original_quantity: float = Field(gt=0, le=5000)
     target_food_id: str
     match_nutrient: str = "carbs"  # carbs, protein, fat, calories
 

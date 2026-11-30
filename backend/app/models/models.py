@@ -75,7 +75,9 @@ class Exercise(Base):
     __tablename__ = "exercises"
     
     id = Column(String(36), primary_key=True, default=generate_uuid)
-    name = Column(String(255), unique=True, index=True, nullable=False)
+    # owner_id NULL = catálogo común; si no, ejercicio propio de ese usuario
+    owner_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
+    name = Column(String(255), index=True, nullable=False)
     muscle_group = Column(String(100), nullable=False)  # ej. Pecho, Espalda, Piernas
     equipment_type = Column(String(100), nullable=False)  # ej. Poleas, Peso Libre, Máquina
     description = Column(String(1000), nullable=True)
@@ -190,7 +192,9 @@ class Food(Base):
     
     id = Column(String(36), primary_key=True, default=generate_uuid)
     category_id = Column(String(36), ForeignKey("food_categories.id", ondelete="SET NULL"), nullable=True)
-    name = Column(String(255), unique=True, index=True, nullable=False)
+    # owner_id NULL = catálogo común; si no, alimento propio de ese usuario
+    owner_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
+    name = Column(String(255), index=True, nullable=False)
     calories_per_100g = Column(Float, nullable=False)
     protein_per_100g = Column(Float, nullable=False)
     carbs_per_100g = Column(Float, nullable=False)

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../services/api";
+import { todayLocal } from "../utils/date";
 import { TrendingUp, Scale, Target, Activity, Calendar } from "lucide-react";
 
 interface BodyStat {
@@ -60,7 +61,7 @@ export const Dashboard: React.FC = () => {
   useEffect(() => {
     const fetchData = async () => {
       try {
-        const todayStr = new Date().toISOString().split("T")[0];
+        const todayStr = todayLocal();
         
         // Cargar Dashboard (peso y marcas)
         const dashData = await api.get<DashboardData>("/stats/dashboard");

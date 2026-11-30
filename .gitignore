@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+
+# Node / Vite
+node_modules/
+dist/
+
+# Editor / SO
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+
+# Bases de datos locales (pueden contener datos personales)
+*.db
+*.sqlite3

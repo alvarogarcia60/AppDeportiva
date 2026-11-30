@@ -1,4 +1,5 @@
-const API_BASE_URL = "http://127.0.0.1:8000/api/v1";
+// Se configura en frontend/.env (ver .env.example)
+export const API_BASE_URL: string = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000/api/v1";
 
 interface RequestOptions extends RequestInit {
   body?: any;
@@ -43,20 +44,24 @@ export const api = {
 
     if (response.status === 401) {
       api.setToken(null);
-      // Solo recargar si no estamos en la página de login
-      if (!window.location.pathname.includes("/auth")) {
-        window.location.href = "/auth";
+      // Sesión caducada o inválida: volver a la pantalla de login
+      if (!endpoint.startsWith("/auth/")) {
+        window.location.reload();
       }
-      throw new Error("No autorizado");
+      throw new Error("Sesión caducada. Vuelve a iniciar sesión.");
     }
 
-    if (response.status === 244 || response.status === 204) {
+    if (response.status === 204) {
       return null as any;
     }
 
-    const data = await response.json();
+    const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      throw new Error(data.detail || "Error en la petición");
+      // FastAPI devuelve `detail` como texto o como lista de errores de validación
+      const detail = Array.isArray(data.detail)
+        ? data.detail.map((d: { msg?: string }) => d.msg).filter(Boolean).join(". ")
+        : data.detail;
+      throw new Error(detail || "Error en la petición");
     }
 
     return data as T;

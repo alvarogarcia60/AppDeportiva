@@ -75,7 +75,7 @@ export const Gym: React.FC = () => {
   // Create Custom Exercise Form
   const [exName, setExName] = useState("");
   const [exMuscle, setExMuscle] = useState("Pecho");
-  const [exEquip, setExEquip] = useState("Peso Libre");
+  const [exEquip, setExEquip] = useState("Barra");
   const [exDesc, setExDesc] = useState("");
   const [showExModal, setShowExModal] = useState(false);
 
@@ -163,7 +163,7 @@ export const Gym: React.FC = () => {
   };
 
   const handleGenerateAITraining = async () => {
-    if (!confirm("¿Generar un plan de entrenamiento con IA? Esto reemplazará tus rutinas actuales según tu perfil.")) return;
+    if (!confirm("¿Generar rutinas según tu perfil? Se sustituirán las rutinas generadas antes; las que creaste a mano se conservan.")) return;
     try {
       await api.post("/workouts/generate-plan", {});
       alert("¡Plan de entrenamiento generado con éxito!");
@@ -298,7 +298,7 @@ export const Gym: React.FC = () => {
           </div>
           <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
             <button className="btn btn-outline" style={{ borderColor: "var(--color-primary)", color: "var(--color-primary)" }} onClick={handleGenerateAITraining}>
-              ✨ Entrenador IA
+              ✨ Generar rutinas
             </button>
             <button className="btn btn-outline" onClick={() => setView("exercises")}>
               Gestionar Ejercicios
@@ -789,10 +789,11 @@ export const Gym: React.FC = () => {
               <div className="form-group">
                 <label className="form-label">Tipo de Equipamiento</label>
                 <select className="form-select" value={exEquip} onChange={(e) => setExEquip(e.target.value)}>
-                  <option value="Peso Libre">Peso Libre (Barras, Mancuernas)</option>
-                  <option value="Poleas">Poleas (Cables)</option>
-                  <option value="Máquina">Máquina Guiada</option>
-                  <option value="Corporal">Peso Corporal / Calistenia</option>
+                  <option value="Barra">Barra</option>
+                  <option value="Mancuernas">Mancuernas</option>
+                  <option value="Poleas">Poleas (cables)</option>
+                  <option value="Máquina">Máquina guiada</option>
+                  <option value="Peso corporal">Peso corporal / calistenia</option>
                 </select>
               </div>
 

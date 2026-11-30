@@ -9,56 +9,42 @@ from app.schemas.workout import (
     WorkoutSessionResponse, WorkoutSessionCreate
 )
 from app.api.deps import get_current_user
+from app.services.catalog import visible_exercises
+from app.services.routine_generator import RoutineGenerator
 
 router = APIRouter(prefix="/workouts", tags=["workouts"])
-
-# Lista de ejercicios predeterminados para sembrar si la BD está vacía
-DEFAULT_EXERCISES = [
-    {"name": "Press de Banca (Barra)", "muscle_group": "Pecho", "equipment_type": "Peso Libre", "description": "Press de banca plano clásico con barra libre"},
-    {"name": "Press Inclinado (Mancuernas)", "muscle_group": "Pecho", "equipment_type": "Peso Libre", "description": "Press de banca inclinado con mancuernas para pecho superior"},
-    {"name": "Cruces de Polea Alta", "muscle_group": "Pecho", "equipment_type": "Poleas", "description": "Cruce de poleas altas para pecho inferior/externo"},
-    {"name": "Dominadas", "muscle_group": "Espalda", "equipment_type": "Corporal", "description": "Dominadas con agarre prono"},
-    {"name": "Jalón al Pecho (Polea)", "muscle_group": "Espalda", "equipment_type": "Poleas", "description": "Jalón al pecho con barra en polea alta"},
-    {"name": "Remo con Barra", "muscle_group": "Espalda", "equipment_type": "Peso Libre", "description": "Remo inclinado con barra libre para densidad de espalda"},
-    {"name": "Sentadilla Trasera (Barra)", "muscle_group": "Piernas", "equipment_type": "Peso Libre", "description": "Sentadilla libre profunda con barra"},
-    {"name": "Prensa de Piernas", "muscle_group": "Piernas", "equipment_type": "Máquina", "description": "Prensa inclinada a 45 grados"},
-    {"name": "Extensiones de Cuádriceps", "muscle_group": "Piernas", "equipment_type": "Máquina", "description": "Extensiones sentadas en máquina"},
-    {"name": "Elevaciones Laterales (Mancuernas)", "muscle_group": "Hombros", "equipment_type": "Peso Libre", "description": "Elevaciones laterales con mancuernas para deltoides lateral"},
-    {"name": "Press Militar (Barra)", "muscle_group": "Hombros", "equipment_type": "Peso Libre", "description": "Press militar de pie con barra libre"},
-    {"name": "Curl de Bíceps con Barra", "muscle_group": "Bíceps", "equipment_type": "Peso Libre", "description": "Curl clásico de pie con barra recta o Z"},
-    {"name": "Curl de Bíceps en Polea", "muscle_group": "Bíceps", "equipment_type": "Poleas", "description": "Curl en polea baja con barra recta o cuerda"},
-    {"name": "Extensiones de Tríceps en Polea", "muscle_group": "Tríceps", "equipment_type": "Poleas", "description": "Extensión hacia abajo con cuerda o barra en polea alta"},
-]
-
-def seed_exercises_if_empty(db: Session):
-    if db.query(Exercise).count() == 0:
-        for ex in DEFAULT_EXERCISES:
-            db_ex = Exercise(**ex)
-            db.add(db_ex)
-        db.commit()
 
 # --- EJERCICIOS ---
 
 @router.get("/exercises", response_model=List[ExerciseResponse])
 def get_exercises(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    seed_exercises_if_empty(db)
-    return db.query(Exercise).order_by(Exercise.muscle_group, Exercise.name).all()
+    return visible_exercises(db, current_user.id).order_by(Exercise.muscle_group, Exercise.name).all()
 
 @router.post("/exercises", response_model=ExerciseResponse, status_code=status.HTTP_201_CREATED)
 def create_exercise(exercise_in: ExerciseCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    existing = db.query(Exercise).filter(Exercise.name == exercise_in.name).first()
+    existing = visible_exercises(db, current_user.id).filter(Exercise.name.ilike(exercise_in.name.strip())).first()
     if existing:
         raise HTTPException(status_code=400, detail="Ya existe un ejercicio con ese nombre")
-    
-    db_ex = Exercise(**exercise_in.model_dump())
+
+    # Los ejercicios creados por un usuario son solo suyos
+    db_ex = Exercise(**exercise_in.model_dump(), owner_id=current_user.id)
     db.add(db_ex)
     db.commit()
     db.refresh(db_ex)
     return db_ex
 
-# --- RUTINAS (PLANTILLAS) ---
+# --- VALIDACIONES ---
 
-from app.services.routine_generator import RoutineGenerator
+def _check_exercises_visible(db: Session, user_id: str, exercise_ids) -> None:
+    ids = set(exercise_ids)
+    if not ids:
+        return
+    found = {e.id for e in visible_exercises(db, user_id).filter(Exercise.id.in_(ids)).all()}
+    missing = ids - found
+    if missing:
+        raise HTTPException(status_code=400, detail=f"Ejercicio no encontrado: {sorted(missing)[0]}")
+
+# --- RUTINAS (PLANTILLAS) ---
 
 @router.post("/generate-plan", status_code=status.HTTP_200_OK)
 def generate_workout_plan(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
@@ -76,6 +62,8 @@ def get_routines(db: Session = Depends(get_db), current_user: User = Depends(get
 
 @router.post("/routines", response_model=RoutineResponse, status_code=status.HTTP_201_CREATED)
 def create_routine(routine_in: RoutineCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    _check_exercises_visible(db, current_user.id, [re.exercise_id for re in routine_in.routine_exercises])
+
     # Crear rutina
     db_routine = Routine(
         user_id=current_user.id,
@@ -119,6 +107,12 @@ def get_workout_sessions(db: Session = Depends(get_db), current_user: User = Dep
 
 @router.post("/sessions", response_model=WorkoutSessionResponse, status_code=status.HTTP_201_CREATED)
 def create_workout_session(session_in: WorkoutSessionCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    if session_in.routine_id is not None:
+        owned = db.query(Routine).filter(Routine.id == session_in.routine_id, Routine.user_id == current_user.id).first()
+        if not owned:
+            raise HTTPException(status_code=404, detail="Rutina no encontrada")
+    _check_exercises_visible(db, current_user.id, [ws.exercise_id for ws in session_in.workout_sets])
+
     db_session = WorkoutSession(
         user_id=current_user.id,
         routine_id=session_in.routine_id,
